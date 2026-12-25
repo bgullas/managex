@@ -39,6 +39,11 @@ Known limits of the server version: a save sends the whole property document, so
 | Arrears: reminders, letter of demand, charge interest | – | Yes | Yes | – | – |
 | AGM / EGM: call, motions, notice, attendance, paper votes, close | – | Yes | Yes | – | See meetings; vote for own unit while voting is open and contributions are paid |
 | Statutory calendar and building profile | – | Yes | Yes | – | – |
+| Bank matching, GIRO list, deposits and refunds | – | Yes | Yes | – | Own deposits |
+| Planned maintenance and response-time targets | – | Yes | Yes | – | – |
+| Incident reports and guard rounds | – | Yes | Yes; sets the round's points | Record | – |
+| Personal-data settings | – | Yes | Yes | Follows them | – |
+| Sign-ins and account changes list | Whole platform | Own company | Own property | – | – |
 | Vendors, contracts, quotations, council, minutes, documents, announcements | – | Yes | Yes | Announcements | Announcements and documents |
 | PayNow sandbox | – | Raise a QR for any unit | Raise a QR for any unit | – | Pay own unit only |
 | Create sign-ins | Managing agent admins | Property managers (and below, in own properties) | Residents and security | – | – |
@@ -52,8 +57,15 @@ The sums and rules are in `assets/strata-core.js`, shared by the portal, the res
 - **Arrears** (Finance → Arrears): unpaid contributions by age (1 to 30, 31 to 60, 61 to 90, over 90 days), simple interest accrued, and the next step for each unit (first reminder, second reminder, letter of demand), each printed and logged.
 - **AGM / EGM** (Governance → AGM / EGM): notice deadline (14 days, or 21 with a special resolution), printable notice with proxy form and voter list, attendance in person or by proxy with the proxy limit (2% of lots or 2), quorum at 30% of share value, and each motion counted by share value (ordinary: more for than against; special: at least 75% of votes cast). A unit with contributions unpaid 3 days before the meeting is left out automatically. Residents vote from the phone. Closing an AGM resets the 15-month AGM countdown.
 - **Statutory calendar** (Governance → Statutory Calendar): recurring duties with last-done and next-due dates and overdue / due-soon status. "Suggest duties" builds a starting list from the building profile (height, age, lifts, pool, fire system, EV chargers). Marking one done moves its next date on by its cycle. The suggested cycles are a starting point to confirm with each authority.
+- **Bank matching** (Finance → Bank Matching): reads a bank statement CSV, keeps the money coming in, and suggests the unit for each line from an invoice number or unit number in the description, or from an amount equal to exactly one unit's unpaid balance. A line that fits two units is never guessed. Nothing posts until confirmed; unrecognised money is held and can be posted to a unit later. The same file read twice posts nothing. Also lists what to collect from units paying by GIRO, as a CSV.
+- **Deposits** (Finance → Deposits): renovation, facility, moving and other refundable deposits; which bookings and approved works still need one collected; refund in full or with an amount kept and the reason; printable settlement. Residents see their own under My account.
+- **Events**: added on the Announcements page, shown on the residents' notice board.
+- **Security desk** (on the Security Dashboard): incident reports with close-out and print; guard rounds where each point is ticked with the time, and a missed point needs a note. Security staff can record both; the manager sets the points.
+- **Personal data** (Settings): how many days visitor passes and gate log lines are kept (the server removes older ones daily), and a switch for taking an identity number from walk-in visitors, which needs a stated reason and keeps only the last 4 characters. A list of sign-ins and account changes is shown to the level accountable for them (`GET /api/audit`).
+- **Planned maintenance** (Operations → Planned Maintenance): recurring jobs per asset with next-due dates; a job can raise a work order. Response-time targets by priority are set here, and each work order shows the time left or how far over it is.
 - **Portfolio at a glance** (managing agent and BluGraph dashboards, server only): one row per property from `GET /api/portfolio`.
-- **Resident app additions**: notice board (announcements and documents), my applications (sent / approved / not approved), meetings and voting, and "My account" with contribution invoices; Pay now collects the unpaid balance.
+- **Phone apps**: the resident app installs from the browser on iPhone and Android, and `mobile/` holds native wrappers for both (see `mobile/README.md`).
+- **Resident app additions**: notice board (announcements, events and documents), my applications (sent / approved / not approved), meetings and voting, and "My account" with contribution invoices; Pay now collects the unpaid balance.
 
 These are working aids built from BCA's strata management guides. The proxy form and notice are drafts to check against the prescribed forms, and the rules should be confirmed against the Act before relying on them for a real meeting.
 

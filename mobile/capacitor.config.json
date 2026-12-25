@@ -1,0 +1,11 @@
+{
+  "appId": "com.blugraph.managex.resident",
+  "appName": "ManAgeX",
+  "webDir": "www",
+  "backgroundColor": "#0D0F12",
+  "server": {
+    "url": "https://managex.edyvwnpfb4yqm.ap-southeast-1.cs.amazonlightsail.com/resident-app.html",
+    "allowNavigation": ["managex.edyvwnpfb4yqm.ap-southeast-1.cs.amazonlightsail.com"]
+  },
+  "ios": { "contentInset": "never" }
+}

@@ -1,0 +1,19 @@
+{
+  "name": "managex-resident-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "iPhone and Android wrappers for the ManAgeX resident app",
+  "scripts": {
+    "sync": "cap sync",
+    "ios": "cap open ios",
+    "android": "cap open android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/ios": "^9.2.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.1"
+  }
+}
