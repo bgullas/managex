@@ -14,10 +14,10 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
 <script src="assets/boot.js"></script>
-<script src="assets/strata-core.js?v=7"></script>
-<script src="assets/app-state.js?v=7"></script>
-<script src="assets/app-utils.js?v=7"></script>
-<script src="assets/paynow-sandbox.js?v=7"></script>
+<script src="assets/strata-core.js?v=8"></script>
+<script src="assets/app-state.js?v=8"></script>
+<script src="assets/app-utils.js?v=8"></script>
+<script src="assets/paynow-sandbox.js?v=8"></script>
 <style>
 :root {
   --mx-bg: #0D0F12;
@@ -224,6 +224,9 @@ body {
         <div class="qa" onclick="switchView('vote')"><div class="qa-icon qa-purple"><i class="ti ti-gavel" aria-hidden="true"></i></div><div class="qa-label">Meetings &amp; voting</div></div>
         <div class="qa" onclick="switchView('payment')"><div class="qa-icon qa-blue"><i class="ti ti-receipt-2" aria-hidden="true"></i></div><div class="qa-label">My account</div></div>
       </div>
+      <div class="quick-actions" style="padding-top:0">
+        <div class="qa" onclick="switchView('moving')"><div class="qa-icon qa-green"><i class="ti ti-truck" aria-hidden="true"></i></div><div class="qa-label">Moving in or out</div></div>
+      </div>
 
       <div class="section">
         <div class="section-label">Management fee</div>
@@ -396,6 +399,33 @@ body {
             <button class="btn-secondary" onclick="residentChangePassword()"><i class="ti ti-lock" aria-hidden="true"></i> Change password</button>
           </div>
           <button class="btn-secondary" style="margin-top:10px" onclick="residentSignOut()"><i class="ti ti-logout" aria-hidden="true"></i> Sign out</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- MOVING IN OR OUT -->
+    <div class="view" id="view-moving">
+      <div class="app-header" style="padding-bottom:14px">
+        <div class="header-row">
+          <button onclick="switchView('home')" style="background:none;border:none;color:var(--mx-teal);font-size:14px;cursor:pointer;display:flex;align-items:center;gap:4px"><i class="ti ti-chevron-left" aria-hidden="true"></i> Back</button>
+        </div>
+        <div style="font-size:20px;font-weight:600;color:var(--mx-white);margin-top:6px">Moving in or out</div>
+      </div>
+      <div class="section">
+        <div class="section-label">My requests</div>
+        <div class="card" id="moving-list"></div>
+        <div class="section-label" style="margin-top:16px">Ask to move in or out</div>
+        <div class="card">
+          <select class="inp" id="rm-kind" aria-label="Moving in or out"><option>Move in</option><option>Move out</option></select>
+          <div style="font-size:11px;color:var(--mx-secondary);margin-bottom:5px">Date</div>
+          <input class="inp" id="rm-date" type="date" aria-label="Date">
+          <select class="inp" id="rm-window" aria-label="Time"><option>Morning (9am to 12pm)</option><option>Afternoon (1pm to 5pm)</option></select>
+          <input class="inp" id="rm-mover" placeholder="Mover's name, or self-move" aria-label="Mover">
+          <input class="inp" id="rm-plate" placeholder="Lorry plate (if known)" aria-label="Lorry plate">
+          <input class="inp" id="rm-contact" placeholder="Contact number on the day" aria-label="Contact number">
+          <input class="inp" id="rm-notes" placeholder="Anything bulky or special? (optional)" aria-label="Notes">
+          <button class="pay-btn" onclick="submitMoveRequest()"><i class="ti ti-send" aria-hidden="true"></i> Send request</button>
+          <div style="font-size:11px;color:var(--mx-muted);margin-top:10px;line-height:1.5">The management office approves the date and tells security. You will see the decision here.</div>
         </div>
       </div>
     </div>
@@ -586,7 +616,7 @@ body {
 const VIEW_NAV_MAP = {
   home:'bn-home', guests:'bn-guests', book:'bn-book', payment:'bn-payment', profile:'bn-profile',
   vehicles: null, renovation: null, feedback: null, services: null, updates: null,
-  notices: null, applications: null, vote: null
+  notices: null, applications: null, vote: null, moving: null
 };
 
 // On the server the unit comes from the signed-in resident's account.
@@ -629,7 +659,7 @@ function renderHome() {
   const firstName = (MX.remote ? MX.user.displayName : u.owner).split(' ')[0];
   document.getElementById('home-property').textContent = `${propertyInfo().name} · ${propertyInfo().address}`;
   document.getElementById('home-greeting').textContent = `Hello, ${firstName} 👋`;
-  document.getElementById('home-unit-tag').textContent = u.unit;
+  document.getElementById('home-unit-tag').textContent = u.block && !u.unit.startsWith(u.block) ? `${u.block} · ${u.unit}` : u.unit;
 
   const feeRec = s.feeRecords[u.unit] || {};
   const curMonthAbbr = MONTHS[new Date().getMonth()];
@@ -667,7 +697,7 @@ function renderHome() {
   if (recentBooking) activityHtml += `<div class="access-item"><div class="access-icon" style="background:var(--mx-blue-dim);color:var(--mx-blue)"><i class="ti ti-tennisball" aria-hidden="true"></i></div><div class="access-info"><div class="access-name">${recentBooking.facility} booked</div><div class="access-sub">${recentBooking.date} · ${recentBooking.time}</div></div></div>`;
   document.getElementById('home-recent-activity').innerHTML = activityHtml || emptyStateHtml('ti-history','No recent activity','');
 
-  const notice = s.announcements[0];
+  const notice = s.announcements.filter(a => MXStrata.noticeFor(a, u))[0];
   document.getElementById('home-notices').innerHTML = notice ? `
     <div class="card" style="display:flex;gap:10px;align-items:flex-start">
       <div style="width:36px;height:36px;background:var(--mx-amber-dim);border-radius:var(--r-sm);display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:17px;color:var(--mx-amber)"><i class="ti ti-speakerphone" aria-hidden="true"></i></div>
@@ -1152,6 +1182,34 @@ function renderView(id) {
   if (id === 'notices') renderNoticesView();
   if (id === 'applications') renderApplicationsView();
   if (id === 'vote') renderVoteView();
+  if (id === 'moving') renderMovingView();
+}
+
+/* ════════════════════════════════════════════════════════════════
+   MOVING IN OR OUT
+   ════════════════════════════════════════════════════════════════ */
+function renderMovingView() {
+  const u = unitInfo(), mine = (MX.get().moveRequests || []).filter(m => m.unit === u.unit).sort((a, b) => b.date.localeCompare(a.date));
+  const cls = { 'Pending review': 'b-amber', 'Approved': 'b-green', 'Rejected': 'b-red', 'Completed': 'b-gray' };
+  document.getElementById('moving-list').innerHTML = mine.length ? mine.map(m => `
+    <div class="access-item"><div class="access-icon qa-green" style="width:38px;height:38px"><i class="ti ti-truck" aria-hidden="true"></i></div>
+    <div class="access-info"><div class="access-name">${m.kind} · ${m.date}</div><div class="access-sub">${m.window}${m.mover ? ' · ' + m.mover : ''}${m.reason ? ' · ' + m.reason : ''}</div></div><span class="badge ${cls[m.status] || 'b-gray'}">${m.status}</span></div>`).join('')
+    : emptyStateHtml('ti-truck', 'No requests yet', '');
+  const dateEl = document.getElementById('rm-date');
+  if (!dateEl.value) dateEl.value = MXStrata.addDays(MX.today(), 7);
+  dateEl.min = MX.today();
+}
+function submitMoveRequest() {
+  const date = document.getElementById('rm-date').value, contact = document.getElementById('rm-contact').value.trim();
+  if (!date || date < MX.today()) { MXUtil.toast('Choose a date from today onwards', 'error'); return; }
+  if (!contact) { MXUtil.toast('Give a contact number for the day', 'error'); return; }
+  MX.set(s => {
+    s.moveRequests = s.moveRequests || [];
+    s.moveRequests.push({ id: MX.uid('mv'), unit: RESIDENT_UNIT, kind: document.getElementById('rm-kind').value, date, window: document.getElementById('rm-window').value, mover: document.getElementById('rm-mover').value.trim(), plate: document.getElementById('rm-plate').value.trim().toUpperCase(), contact, notes: document.getElementById('rm-notes').value.trim(), status: 'Pending review', submitted: MX.today() });
+  });
+  ['rm-mover', 'rm-plate', 'rm-contact', 'rm-notes'].forEach(id => { document.getElementById(id).value = ''; });
+  MXUtil.toast('Request sent to the management office', 'success');
+  renderMovingView();
 }
 
 /* ════════════════════════════════════════════════════════════════
@@ -1181,7 +1239,8 @@ function renderNoticesView() {
       : `<div class="card">${emptyStateHtml('ti-files', 'No documents shared yet', '')}</div>`;
     return;
   }
-  box.innerHTML = s.announcements.length ? s.announcements.map(a => `
+  const mine = s.announcements.filter(a => MXStrata.noticeFor(a, unitInfo()));
+  box.innerHTML = mine.length ? mine.map(a => `
     <div class="card" style="margin-bottom:10px">
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div style="font-size:14px;font-weight:600;color:var(--mx-white)">${a.title}</div>${a.priority === 'High' ? '<span class="badge b-amber">Important</span>' : ''}</div>
       <div style="font-size:11px;color:var(--mx-teal);margin:3px 0 8px">${a.posted || ''}</div>
@@ -1193,6 +1252,7 @@ function renderApplicationsView() {
   const bucket = (status) => /approved/i.test(status) && !/not/i.test(status) ? 'approved' : /reject|not approved/i.test(status) ? 'rejected' : 'sent';
   const all = [
     ...s.vehicles.filter(v => v.unit === u.unit).map(v => ({ icon: 'ti-car', title: `Vehicle registration · ${v.plate}`, sub: v.type || '', status: v.status })),
+    ...(s.moveRequests || []).filter(m => m.unit === u.unit).map(m => ({ icon: 'ti-truck', title: m.kind, sub: `${m.date} · ${m.window}`, status: m.status === 'Completed' ? 'Approved' : m.status })),
     ...s.renovationRequests.filter(r => r.unit === u.unit).map(r => ({ icon: 'ti-hammer', title: 'Renovation request', sub: `${r.workDescription || r.work || ''}${r.startDate ? ' · ' + r.startDate : ''}`, status: r.status })),
   ].filter(a => bucket(a.status) === segState.applications);
   const cls = { sent: 'b-amber', approved: 'b-green', rejected: 'b-red' }[segState.applications];

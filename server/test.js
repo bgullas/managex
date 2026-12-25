@@ -241,6 +241,18 @@ async function save(c, mutate) {
     await app.retentionSweep();
     assert.ok(!(await state(pm)).state.guests.some(g => g.id === 'g-old2'));
 
+    // Moving in and out: the resident asks, the office decides, security sees only what is approved.
+    await save(rita, s => { s.moveRequests.push({ id: 'mv-r', unit: '#03-01', kind: 'Move out', date: b.today, window: 'Morning', status: 'Approved' }, { id: 'mv-x', unit: '#03-02', kind: 'Move in', date: b.today, window: 'Morning', status: 'Approved' }); });
+    b = await state(pm);
+    assert.deepStrictEqual(b.state.moveRequests.map(m => [m.id, m.status]), [['mv-r', 'Pending review']], 'a resident cannot approve their own move or file one for another unit');
+    assert.strictEqual((await state(guard)).state.moveRequests.length, 0);
+    await save(pm, s => { s.moveRequests[0].status = 'Approved'; });
+    assert.deepStrictEqual((await state(guard)).state.moveRequests.map(m => m.id), ['mv-r']);
+    assert.strictEqual((await state(rita)).state.moveRequests[0].status, 'Approved');
+    // A notice for another building is not sent to this resident.
+    await save(pm, s => { s.units[0].block = 'Tower A'; s.announcements.push({ id: 'a-b', title: 'Tower B lift', audience: 'Tower B' }, { id: 'a-a', title: 'Tower A lift', audience: 'Tower A' }); });
+    assert.deepStrictEqual((await state(rita)).state.announcements.map(x => x.id).sort(), ['a-a', 'a1']);
+
     // The sample property belongs to the other company and has its dated sample data moved to today.
     const fr = await signIn('frontline.admin', frontPw, 'frontline-admin-pass');
     b = await state(fr);

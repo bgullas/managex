@@ -9,13 +9,13 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
 <script src="assets/boot.js"></script>
-<script src="assets/strata-core.js?v=7"></script>
-<script src="assets/app-state.js?v=7"></script>
-<script src="assets/app-utils.js?v=7"></script>
-<script src="assets/paynow-sandbox.js?v=7"></script>
-<script src="assets/strata.js?v=7"></script>
-<script src="assets/ops.js?v=7"></script>
-<script src="assets/finance.js?v=7"></script>
+<script src="assets/strata-core.js?v=8"></script>
+<script src="assets/app-state.js?v=8"></script>
+<script src="assets/app-utils.js?v=8"></script>
+<script src="assets/paynow-sandbox.js?v=8"></script>
+<script src="assets/strata.js?v=8"></script>
+<script src="assets/ops.js?v=8"></script>
+<script src="assets/finance.js?v=8"></script>
 <style>
 :root {
   --mx-black: #0D0F12;
@@ -1133,6 +1133,7 @@ select.inp { cursor: pointer; }
         <div id="pn-uploaded-preview" style="margin-top:12px;text-align:center"></div>
       </div>
     </div>
+    <div id="blocks-root"></div>
     <div id="privacy-root"></div>
     <div class="card" id="signins-card" style="display:none;margin-bottom:14px">
       <div class="card-title" style="justify-content:space-between">
@@ -1142,7 +1143,7 @@ select.inp { cursor: pointer; }
           <button class="btn btn-sm" onclick="openAddSigninModal('security')"><i class="ti ti-plus" aria-hidden="true"></i> Security staff</button>
         </span>
       </div>
-      <p style="color:var(--mx-secondary);font-size:12.5px;margin-bottom:10px">Residents sign in to the resident app and see only their own unit. Security staff see visitors, vehicles, parcels and approved works.</p>
+      <p style="color:var(--mx-secondary);font-size:12.5px;margin-bottom:10px">Residents sign in to the resident app and see only their own unit. Security staff see visitors, vehicles, deliveries, approved works and moves.</p>
       <div class="tbl-wrap"><table>
         <thead><tr><th>Name</th><th>Sign-in name</th><th>Kind</th><th>Unit</th><th>Status</th><th></th></tr></thead>
         <tbody id="signins-tbody"></tbody>
@@ -1242,8 +1243,8 @@ select.inp { cursor: pointer; }
   <!-- ════ PARCELS ════ -->
   <div class="page" id="page-parcels">
     <div class="section-hdr">
-      <div class="section-hdr-title">Parcel / delivery management</div>
-      <button class="btn btn-sm btn-primary" onclick="openParcelModal()"><i class="ti ti-plus" aria-hidden="true"></i> Log parcel</button>
+      <div class="section-hdr-title">Deliveries held for residents</div>
+      <button class="btn btn-sm btn-primary" onclick="openParcelModal()"><i class="ti ti-plus" aria-hidden="true"></i> Log delivery</button>
     </div>
     <div class="card">
       <div class="tbl-wrap"><table>
@@ -1332,6 +1333,11 @@ select.inp { cursor: pointer; }
     <div class="section-hdr"><div class="section-hdr-title">Annual and extraordinary general meetings</div>
       <button class="btn btn-sm btn-primary" onclick="openMeetingModal()"><i class="ti ti-plus" aria-hidden="true"></i> Call a meeting</button></div>
     <div id="meetings-root"></div>
+  </div>
+  <div class="page" id="page-moves">
+    <div class="section-hdr"><div class="section-hdr-title">Moving in and out</div>
+      <button class="btn btn-sm btn-primary" onclick="openMoveModal()"><i class="ti ti-plus" aria-hidden="true"></i> Record a move</button></div>
+    <div id="moves-root"></div>
   </div>
   <div class="page" id="page-budget">
     <div id="budget-root"></div>
@@ -1437,7 +1443,8 @@ const NAV = [
     {id:"announcements", icon:"ti-speakerphone", label:"Announcements"},
     {id:"documents", icon:"ti-files", label:"Documents"},
     {id:"polls", icon:"ti-chart-pie-2", label:"Polls / e-Voting"},
-    {id:"parcels", icon:"ti-package", label:"Parcels", badgeKey:"parcelsPending"},
+    {id:"parcels", icon:"ti-package", label:"Deliveries", badgeKey:"parcelsPending"},
+    {id:"moves", icon:"ti-truck", label:"Move In / Out", badgeKey:"movesPending"},
     {id:"vendors", icon:"ti-briefcase", label:"Vendors"},
     {id:"feedback", icon:"ti-message-report", label:"Resident Feedback", badgeKey:"feedbackOpen"},
   ]},
@@ -1482,12 +1489,12 @@ const TITLES = {
   payments:"Payments", reports:"Reports", settings:"Settings",
   maintenance:"Maintenance", announcements:"Announcements",
   documents:"Documents", polls:"Polls / AGM e-Voting",
-  parcels:"Parcels & Deliveries", vendors:"Vendor Registry",
+  parcels:"Deliveries", vendors:"Vendor Registry",
   governance:"Governance Overview", minutes:"Meeting Minutes Register",
   quotations:"Quotation / Tender Tracker", council:"Council Members Registry",
   security:"Security Dashboard", renovations:"Renovation Requests",
   feedback:"Resident Feedback",
-  banking:"Bank Matching", deposits:"Deposits", planned:"Planned Maintenance",
+  moves:"Move In / Out", banking:"Bank Matching", deposits:"Deposits", planned:"Planned Maintenance",
   budget:"Budget", auditpack:"Audit Pack", einvoice:"InvoiceNow",
   ledger:"Strata Ledger", arrears:"Arrears", meetings:"AGM / EGM", compliance:"Statutory Calendar",
   "bg-dashboard":"BluGraph — Super Admin", "ma-dashboard":"MA Company Settings",
@@ -1501,6 +1508,7 @@ function navBadgeCount(key) {
   if (key === 'renovationsPending') return s.renovationRequests.filter(r => r.status === 'Pending review').length;
   if (key === 'feedbackOpen') return s.feedback.filter(f => f.status !== 'Resolved').length;
   if (key === 'complianceOverdue') return (s.complianceItems || []).filter(i => MXStrata.complianceStatus(i, MX.today()) === 'Overdue').length;
+  if (key === 'movesPending') return (s.moveRequests || []).filter(m => m.status === 'Pending review').length;
   if (key === 'plannedOverdue') return (s.pmSchedules || []).filter(i => MXStrata.complianceStatus(i, MX.today()) === 'Overdue').length;
   if (key === 'bankUnmatched') return (s.bankLines || []).filter(l => l.status === 'Unmatched').length;
   if (key === 'depositsDue') return MXStrata.depositsToCollect(s).length;
@@ -1727,7 +1735,7 @@ function renderTenantsTable(filterText, filterStatus, filterType) {
   const rows = s.units.filter(u => {
     if (filterStatus && filterStatus !== 'All statuses' && u.feeStatus !== filterStatus) return false;
     if (filterType && filterType !== 'All types' && u.occType !== filterType) return false;
-    if (filterText && !(u.unit.toLowerCase().includes(filterText) || u.owner.toLowerCase().includes(filterText))) return false;
+    if (filterText && !(u.unit.toLowerCase().includes(filterText) || u.owner.toLowerCase().includes(filterText) || (u.block || '').toLowerCase().includes(filterText))) return false;
     return true;
   });
   const tbody = document.getElementById('tenants-tbody');
@@ -1739,7 +1747,7 @@ function renderTenantsTable(filterText, filterStatus, filterType) {
   tbody.innerHTML = rows.map((u, i) => {
     const vehicles = MX.get().vehicles.filter(v => v.unit === u.unit).map(v => v.plate).join(' · ') || '—';
     return `<tr>
-      <td><span class="unit-tag">${u.unit}</span></td>
+      <td><span class="unit-tag">${u.unit}</span>${u.block && !u.unit.startsWith(u.block) ? `<div style="font-size:11px;color:var(--mx-muted);margin-top:3px">${u.block}</div>` : ''}</td>
       <td><div style="display:flex;align-items:center;gap:9px"><div class="avatar ${avatarClassFor(i)}">${initials(u.owner)}</div><div><div style="font-weight:500">${u.owner}</div><div style="font-size:11px;color:var(--mx-muted)">${u.email}</div></div></div></td>
       <td>${occBadge(u.occType)}</td>
       <td>${u.residents} <span style="color:var(--mx-muted);font-size:11px">(${u.residentsNote})</span></td>
@@ -1790,7 +1798,9 @@ function rejectTenant(id) {
 
 function openAddUnitModal() {
   openModal('Add unit', `
+    ${(MX.get().blocks || []).length ? `<div class="form-row"><label class="form-label">Tower or block</label><select class="inp" id="m-block">${MX.get().blocks.map(b => `<option>${MXStrata.blockLabel(b)}</option>`).join('')}</select></div>` : ''}
     <div class="form-row"><label class="form-label">Unit number</label><input class="inp" id="m-unit" placeholder="e.g. #06-10"></div>
+    <div class="form-row"><label class="form-label">Share value</label><input class="inp" id="m-share" type="number" min="0" placeholder="From the strata title plan"></div>
     <div class="form-row"><label class="form-label">Owner name</label><input class="inp" id="m-owner" placeholder="Full name"></div>
     <div class="form-row"><label class="form-label">Owner email</label><input class="inp" id="m-email" placeholder="email@example.com"></div>
     <div class="form-row"><label class="form-label">Mobile</label><input class="inp" id="m-phone" placeholder="+65 XXXX XXXX"></div>
@@ -1811,14 +1821,18 @@ function submitAddUnit() {
   if (!MXUtil.validRequired(unit.value)) { MXUtil.showFieldError(unit, 'Unit number is required'); ok = false; }
   if (!MXUtil.validRequired(owner.value)) { MXUtil.showFieldError(owner, 'Owner name is required'); ok = false; }
   if (phone.value && !MXUtil.validSGMobile(phone.value)) { MXUtil.showFieldError(phone, 'Format: +65 XXXX XXXX'); ok = false; }
+  const blockEl = document.getElementById('m-block');
+  const block = blockEl ? blockEl.value : '';
+  const key = MXStrata.unitKey(MX.get(), block, unit.value);
+  if (ok && MX.get().units.some(u => u.unit.toLowerCase() === key.toLowerCase())) { MXUtil.showFieldError(unit, `${key} is already on record`); ok = false; }
   if (!ok) return;
   MX.set(s => {
     s.units.push({
-      unit: unit.value, owner: owner.value, email: email.value, phone: phone.value,
+      unit: key, block, shareValue: Math.max(0, Math.round(Number(document.getElementById('m-share').value) || 0)), owner: owner.value, email: email.value, phone: phone.value,
       occType: document.getElementById('m-occ').value, residents: 1, residentsNote: '',
       monthlyFee: Number(document.getElementById('m-fee').value) || 850, feeStatus: 'Paid'
     });
-    s.feeRecords[unit.value] = {Jan:'unpaid',Feb:'unpaid',Mar:'unpaid',Apr:'unpaid',May:'unpaid',Jun:'unpaid',Jul:'unpaid',Aug:'unpaid',Sep:'unpaid',Oct:'unpaid',Nov:'unpaid',Dec:'unpaid'};
+    s.feeRecords[key] = {Jan:'unpaid',Feb:'unpaid',Mar:'unpaid',Apr:'unpaid',May:'unpaid',Jun:'unpaid',Jul:'unpaid',Aug:'unpaid',Sep:'unpaid',Oct:'unpaid',Nov:'unpaid',Dec:'unpaid'};
   });
   closeModal();
   MXUtil.toast('Unit added', 'success');
@@ -2284,7 +2298,7 @@ function openAnnouncementModal() {
     <div class="form-row"><label class="form-label">Title</label><input class="inp" id="an-title" placeholder="e.g. Lift maintenance"></div>
     <div class="form-row"><label class="form-label">Body</label><textarea class="inp" id="an-body" rows="3" placeholder="Notice details"></textarea></div>
     <div class="form-row"><label class="form-label">Priority</label><select class="inp" id="an-priority"><option>Normal</option><option>High</option></select></div>
-    <div class="form-row"><label class="form-label">Audience</label><select class="inp" id="an-audience"><option>All</option><option>Tower A</option><option>Tower B</option><option>Specific unit</option></select></div>
+    <div class="form-row"><label class="form-label">Audience</label><select class="inp" id="an-audience"><option>All</option>${(MX.get().blocks || []).map(b => `<option>${MXStrata.blockLabel(b)}</option>`).join('')}${MX.get().units.map(u => `<option>${u.unit}</option>`).join('')}</select></div>
     <button class="btn btn-primary" style="width:100%;justify-content:center" onclick="submitAnnouncement()"><i class="ti ti-send"></i> Post notice</button>
   `);
 }
@@ -2465,7 +2479,7 @@ function renderParcels() {
   const tbody = document.getElementById('parcels-tbody');
   if (!tbody) return;
   const s = MX.get();
-  if (!s.parcels.length) { tbody.innerHTML = `<tr><td colspan="6">${emptyState('ti-package','No parcels logged','')}</td></tr>`; return; }
+  if (!s.parcels.length) { tbody.innerHTML = `<tr><td colspan="6">${emptyState('ti-package','No deliveries logged','')}</td></tr>`; return; }
   tbody.innerHTML = s.parcels.map(p => `
     <tr><td><span class="unit-tag">${p.unit}</span></td><td>${p.courier}</td><td>${p.desc}</td><td>${p.received}</td>
     <td><span class="badge ${p.status==='Collected'?'b-green':'b-amber'}">${p.status}</span></td>
@@ -2478,7 +2492,7 @@ function markCollected(id) {
 }
 function openParcelModal() {
   const s = MX.get();
-  openModal('Log a parcel', `
+  openModal('Log a delivery', `
     <div class="form-row"><label class="form-label">Unit</label>
       <select class="inp" id="pa-unit">${s.units.map(u=>`<option>${u.unit}</option>`).join('')}</select>
     </div>
@@ -2495,7 +2509,7 @@ function submitParcel() {
     s.parcels.unshift({ id: MX.uid('pa'), unit: document.getElementById('pa-unit').value, courier: courierEl.value, desc: document.getElementById('pa-desc').value || '1 item', received: new Date().toLocaleString('en-SG',{day:'2-digit',month:'short',hour:'numeric',minute:'2-digit'}), status: 'Pending collection' });
   });
   closeModal();
-  MXUtil.toast('Parcel logged — resident notified', 'success');
+  MXUtil.toast('Delivery logged — resident notified', 'success');
   renderParcels(); renderNav();
 }
 
@@ -3377,7 +3391,8 @@ function renderPage(id) {
   if (id === 'minutes') renderMinutes();
   if (id === 'quotations') renderQuotations();
   if (id === 'council') renderCouncil();
-  if (id === 'settings') { renderSettingsPage(); renderPropertySettings(); renderSignins(); renderPrivacy(); }
+  if (id === 'settings') { renderSettingsPage(); renderPropertySettings(); renderSignins(); renderPrivacy(); renderBlocks(); }
+  if (id === 'moves') renderMoves();
   if (id === 'budget') renderBudget();
   if (id === 'auditpack') renderAuditPack();
   if (id === 'einvoice') renderEinvoice();

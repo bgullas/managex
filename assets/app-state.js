@@ -9,11 +9,11 @@
   function seed() {
     return {
       units: [
-        { unit: '#02-14', shareValue: 6, giro: true, owner: 'Rajesh Kumar', email: 'rajesh.k@email.com', phone: '+65 9876 5432', occType: 'Owner-occupied', residents: 4, residentsNote: 'spouse, 2 children', monthlyFee: 850, feeStatus: 'Paid' },
-        { unit: '#04-22', shareValue: 5, owner: 'Lee Hwee Leng', email: 'hwee.leng@gmail.com', phone: '+65 8234 5678', occType: 'Renting out', residents: 2, residentsNote: 'tenants', monthlyFee: 850, feeStatus: 'Partial' },
-        { unit: '#07-08', shareValue: 7, owner: 'Noor Fadhilah', email: 'noor.f@proton.me', phone: '+65 9345 6789', occType: 'Owner-occupied', residents: 5, residentsNote: 'spouse, 2 child, DW', monthlyFee: 850, feeStatus: 'Paid' },
-        { unit: '#11-03', shareValue: 6, owner: 'Chen Wei Liang', email: 'cwl@outlook.sg', phone: '+65 9555 1212', occType: 'Owner overseas', residents: 3, residentsNote: 'renting family', monthlyFee: 850, feeStatus: 'Overdue' },
-        { unit: '#12-17', shareValue: 5, owner: 'Arjun Sharma', email: 'arjun.sg@icloud.com', phone: '+65 9888 4411', occType: 'Owner-occupied', residents: 2, residentsNote: 'spouse', monthlyFee: 850, feeStatus: 'Paid' },
+        { unit: '#02-14', block: 'Tower A', shareValue: 6, giro: true, owner: 'Rajesh Kumar', email: 'rajesh.k@email.com', phone: '+65 9876 5432', occType: 'Owner-occupied', residents: 4, residentsNote: 'spouse, 2 children', monthlyFee: 850, feeStatus: 'Paid' },
+        { unit: '#04-22', block: 'Tower A', shareValue: 5, owner: 'Lee Hwee Leng', email: 'hwee.leng@gmail.com', phone: '+65 8234 5678', occType: 'Renting out', residents: 2, residentsNote: 'tenants', monthlyFee: 850, feeStatus: 'Partial' },
+        { unit: '#07-08', block: 'Tower A', shareValue: 7, owner: 'Noor Fadhilah', email: 'noor.f@proton.me', phone: '+65 9345 6789', occType: 'Owner-occupied', residents: 5, residentsNote: 'spouse, 2 child, DW', monthlyFee: 850, feeStatus: 'Paid' },
+        { unit: '#11-03', block: 'Tower B', shareValue: 6, owner: 'Chen Wei Liang', email: 'cwl@outlook.sg', phone: '+65 9555 1212', occType: 'Owner overseas', residents: 3, residentsNote: 'renting family', monthlyFee: 850, feeStatus: 'Overdue' },
+        { unit: '#12-17', block: 'Tower B', shareValue: 5, owner: 'Arjun Sharma', email: 'arjun.sg@icloud.com', phone: '+65 9888 4411', occType: 'Owner-occupied', residents: 2, residentsNote: 'spouse', monthlyFee: 850, feeStatus: 'Paid' },
       ],
       pendingApprovals: [
         { id: 'app1', type: 'Car registration', unit: '#08-14', detail: 'Log card uploaded', when: '2h ago' },
@@ -194,6 +194,8 @@
       ],
       renovationRequests: [],
       feedback: [],
+      /* The buildings on the estate. Each is a tower or a block; an estate can have both. */
+      blocks: [{ id: 'bk1', kind: 'Tower', name: 'A', floors: 15 }, { id: 'bk2', kind: 'Tower', name: 'B', floors: 15 }],
       /* The year's budget, by fund and category. fyStart is the first day of the financial year. */
       budgets: [
         { id: 'bg1', fyStart: '2025-01-01', lines: [
@@ -209,7 +211,7 @@
       /* Money seen on the bank statement and which unit it was matched to. */
       bankLines: [],
       /* Refundable deposits. depositRules says which bookings and works carry one. */
-      depositRules: { renovation: 1000, facilities: { 'Function Room A': 200, 'BBQ Pits (3)': 50 } },
+      depositRules: { renovation: 1000, moving: 300, facilities: { 'Function Room A': 200, 'BBQ Pits (3)': 50 } },
       deposits: [
         { id: 'dp1', refId: 'manual-1', unit: '#12-17', kind: 'Renovation', desc: 'Bathroom re-tiling', amount: 1000, status: 'Held', takenOn: '2025-06-02', method: 'PayNow' },
         { id: 'dp2', refId: 'manual-2', unit: '#07-08', kind: 'Facility booking', desc: 'Function Room A on 2025-05-18', amount: 200, status: 'Refunded', takenOn: '2025-05-10', settledOn: '2025-05-20', refunded: 200, deduction: 0, note: '', method: 'PayNow' },
@@ -217,6 +219,11 @@
       events: [
         { id: 'ev1', title: 'National Day poolside gathering', date: '2025-08-09', time: '5:00pm', venue: 'Pool deck', desc: 'Light refreshments. All residents welcome.' },
         { id: 'ev2', title: 'Fire drill', date: '2025-07-05', time: '10:00am', venue: 'All towers', desc: 'Alarms will sound. Please use the stairs and gather at the assembly point.' },
+      ],
+      /* Requests to move in or out; the office approves, the gate is told. */
+      moveRequests: [
+        { id: 'mv1', unit: '#04-22', kind: 'Move in', date: '2025-06-28', window: 'Morning (9am to 12pm)', mover: 'Shalom Movers', plate: 'GBD1234K', contact: '+65 8234 5678', notes: 'New tenants. One 14-foot lorry.', status: 'Approved', submitted: '2025-06-20' },
+        { id: 'mv2', unit: '#11-03', kind: 'Move out', date: '2025-07-02', window: 'Afternoon (1pm to 5pm)', mover: 'Self-move', plate: '', contact: '+65 9555 1212', notes: '', status: 'Pending review', submitted: '2025-06-23' },
       ],
       /* Security desk. */
       incidents: [

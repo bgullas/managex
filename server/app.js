@@ -72,7 +72,7 @@ function emptyState() {
   s.governance = { lastAGMDate: todayISO() };
   s.ledger = { ...Strata.DEFAULT_LEDGER };
   s.buildingProfile = {};
-  s.depositRules = { renovation: 0, facilities: {} };
+  s.depositRules = { renovation: 0, moving: 0, facilities: {} };
   s.privacy = { ...Strata.DEFAULT_PRIVACY };
   s.slaHours = { ...Strata.DEFAULT_SLA };
   s.einvoice = { legalName: '', uen: '', gstRegNo: '', street: '', postal: '', peppolId: '' };
@@ -134,6 +134,7 @@ async function migrate() {
       const d = demo.units.find(x => x.unit === u.unit);
       if (d && u.shareValue === undefined) { u.shareValue = d.shareValue; changed = true; }
       if (d && d.giro && u.giro === undefined) { u.giro = true; changed = true; }
+      if (d && d.block && u.block === undefined) { u.block = d.block; changed = true; }
     }
     for (const e of cur.fundExpenses || []) {
       const d = demo.fundExpenses.find(x => x.id === e.id);
@@ -220,12 +221,12 @@ async function currentPropertyId(user) {
 /* ───────────────────────── what each role may read and change ───────────────────────── */
 const SECURITY_READ = ['units', 'vehicles', 'guests', 'accessLog', 'parcels', 'contractorSchedule', 'facilities', 'bookings', 'announcements', 'events', 'incidents', 'patrolPoints', 'patrolRounds', 'privacy'];
 const SECURITY_WRITE = ['guests', 'accessLog', 'parcels', 'incidents', 'patrolRounds'];
-const RESIDENT_OWN = ['guests', 'vehicles', 'payments', 'parcels', 'renovationRequests', 'feedback', 'maintenanceTickets', 'accessLog', 'levyInvoices', 'receipts', 'deposits'];
+const RESIDENT_OWN = ['guests', 'vehicles', 'payments', 'parcels', 'renovationRequests', 'feedback', 'maintenanceTickets', 'accessLog', 'levyInvoices', 'receipts', 'deposits', 'moveRequests'];
 const RESIDENT_SHARED = ['facilities', 'announcements', 'documents', 'paynow', 'councilMembers', 'ledger', 'events', 'depositRules'];
 const VOTE_CHOICES = ['for', 'against', 'abstain'];
-const RESIDENT_WRITE = ['guests', 'vehicles', 'bookings', 'renovationRequests', 'feedback', 'maintenanceTickets'];
+const RESIDENT_WRITE = ['guests', 'vehicles', 'bookings', 'renovationRequests', 'feedback', 'maintenanceTickets', 'moveRequests'];
 // Collections where the office, not the resident, decides the status.
-const OFFICE_DECIDES = { vehicles: 'Under review', renovationRequests: 'Pending review', feedback: 'Open', maintenanceTickets: 'Open' };
+const OFFICE_DECIDES = { vehicles: 'Under review', renovationRequests: 'Pending review', moveRequests: 'Pending review', feedback: 'Open', maintenanceTickets: 'Open' };
 
 const itemKey = (x) => x && (x.id || x.plate || x.qrId);
 
@@ -234,8 +235,10 @@ function filterStateFor(user, master) {
   const out = emptyState();
   if (user.role === 'security') {
     for (const k of SECURITY_READ) out[k] = master[k] || [];
-    out.units = (master.units || []).map(u => ({ unit: u.unit, owner: u.owner, phone: u.phone, occType: u.occType, residents: u.residents, residentsNote: u.residentsNote }));
+    out.blocks = master.blocks || [];
+    out.units = (master.units || []).map(u => ({ unit: u.unit, block: u.block, owner: u.owner, phone: u.phone, occType: u.occType, residents: u.residents, residentsNote: u.residentsNote }));
     out.renovationRequests = (master.renovationRequests || []).filter(r => r.status === 'Approved');
+    out.moveRequests = (master.moveRequests || []).filter(r => r.status === 'Approved');
     return out;
   }
   // resident
@@ -243,6 +246,9 @@ function filterStateFor(user, master) {
   out.units = (master.units || []).filter(u => u.unit === unit);
   for (const k of RESIDENT_OWN) out[k] = (master[k] || []).filter(x => x.unit === unit);
   for (const k of RESIDENT_SHARED) out[k] = master[k] ?? out[k];
+  // Notices addressed to another building or another unit are not sent.
+  out.announcements = (master.announcements || []).filter(a => Strata.noticeFor(a, out.units[0]));
+  out.blocks = master.blocks || [];
   out.feeRecords = master.feeRecords && master.feeRecords[unit] ? { [unit]: master.feeRecords[unit] } : {};
   // Other households' bookings are needed to show which slots are taken, but not whose they are.
   out.bookings = (master.bookings || []).map(b => b.unit === unit ? b : { ...b, unit: 'Another unit' });

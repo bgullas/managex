@@ -516,12 +516,29 @@
     if (Number(rules.renovation) > 0) for (const r of s.renovationRequests || []) {
       if (r.status === 'Approved' && !have.has(r.id)) out.push({ refId: r.id, unit: r.unit, kind: 'Renovation', desc: r.workDescription || 'Renovation works', amount: Number(rules.renovation) });
     }
+    if (Number(rules.moving) > 0) for (const m of s.moveRequests || []) {
+      if (m.status === 'Approved' && !have.has(m.id)) out.push({ refId: m.id, unit: m.unit, kind: 'Moving in or out', desc: `${m.kind} on ${m.date}`, amount: Number(rules.moving) });
+    }
     return out;
   }
   function settleDeposit(d, deduction, note, todayIso) {
     const take = Math.min(cents(d.amount), Math.max(0, cents(deduction)));
     d.deduction = dollars(take); d.refunded = dollars(cents(d.amount) - take);
     d.status = take >= cents(d.amount) ? 'Forfeited' : 'Refunded'; d.settledOn = todayIso; d.note = note || '';
+  }
+
+  /* ── towers and blocks ── */
+  const blockLabel = (b) => b ? `${b.kind === 'Block' ? 'Blk' : 'Tower'} ${b.name}` : '';
+  /* The name a unit is filed under. With one building (or none set up) the unit number is
+     enough. With several, the same number repeats in each, so the building goes in front. */
+  function unitKey(s, blockName, unitNo) {
+    const no = String(unitNo || '').trim();
+    return (s.blocks || []).length > 1 && blockName ? `${blockName} ${no}` : no;
+  }
+  /* Which notices a unit should see: those for everyone, for its building, or for it alone. */
+  function noticeFor(a, unit) {
+    const to = a.audience || 'All';
+    return to === 'All' || to === 'Specific unit' || (unit && (to === unit.unit || to === unit.block));
   }
 
   /* ── facilities ── */
@@ -538,6 +555,15 @@
   }
   const facilityFor = (s, bookingName) => (s.facilities || []).find(f => f.name === bookingName) || (s.facilities || []).find(f => bookingName && bookingName.indexOf(f.name.split(' ')[0]) === 0);
   const upcomingClosures = (fac, todayIso) => (fac.closures || []).filter(c => !c.to || dateNum(c.to) >= dateNum(todayIso)).sort((a, b) => dateNum(a.from) - dateNum(b.from));
+
+  /* ── moving in and out ── */
+  /* Other approved moves in the same building at the same time: they would share the lift. */
+  function moveClashes(s, m) {
+    const blockOf = (unit) => ((s.units || []).find(u => u.unit === unit) || {}).block || '';
+    return (s.moveRequests || []).filter(x => x.id !== m.id && x.status === 'Approved' && x.date === m.date && x.window === m.window && blockOf(x.unit) === blockOf(m.unit));
+  }
+  /* Approved moves from today for the next fortnight: what the gate needs to expect. */
+  const movesAhead = (s, todayIso) => (s.moveRequests || []).filter(m => m.status === 'Approved' && m.date >= todayIso && daysBetween(todayIso, m.date) <= 14).sort((a, b) => (a.date + a.window).localeCompare(b.date + b.window));
 
   /* ── response-time targets on work orders ── */
   const DEFAULT_SLA = { High: 4, Medium: 24, Low: 72 };
@@ -576,7 +602,7 @@
       overdue: totalOverdue(s, todayIso),
       unitsInArrears: ageing(s, todayIso).filter(r => r.overdue > 0).length,
       openDefects: (s.maintenanceTickets || []).filter(t => t.status !== 'Resolved').length,
-      pendingApprovals: (s.pendingApprovals || []).length + (s.pendingTenants || []).length + (s.renovationRequests || []).filter(r => r.status === 'Pending review').length,
+      pendingApprovals: (s.pendingApprovals || []).length + (s.pendingTenants || []).length + (s.renovationRequests || []).filter(r => r.status === 'Pending review').length + (s.moveRequests || []).filter(r => r.status === 'Pending review').length,
       complianceOverdue: comp.filter(c => c === 'Overdue').length,
       complianceDueSoon: comp.filter(c => c === 'Due soon').length,
       contractsExpiring: (s.vendors || []).filter(v => v.contractExpiry && daysBetween(todayIso, v.contractExpiry) <= 60).length,
@@ -595,6 +621,7 @@
     complianceTemplate, complianceStatus, completeCompliance, propertySummary,
     fyOf, paidAsAt, fundBalancesAsAt, budgetFor, budgetReport, auditPack, buildPintInvoice, einvoiceProblems, zipStore, crc32,
     parseDate, parseBankCsv, matchBankLines, applyBankLines, assignBankLine, giroCollection, toCsv,
+    blockLabel, unitKey, noticeFor, moveClashes, movesAhead,
     facilityClosure, facilityFor, upcomingClosures,
     depositsHeld, depositsToCollect, settleDeposit, DEFAULT_SLA, slaState, DEFAULT_PRIVACY, privacyOf, maskId, purgeOld,
   };

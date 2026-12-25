@@ -239,4 +239,19 @@ cp.execFileSync('xmllint', ['--noout', path2.join(tmp, 'a/one.xml')]);
 fs2.rmSync(tmp, { recursive: true, force: true });
 assert.strictEqual(X.crc32(new TextEncoder().encode('123456789')), 0xCBF43926);
 
+// ── Towers and blocks ──
+assert.strictEqual(X.blockLabel({ kind: 'Block', name: '511' }), 'Blk 511'); assert.strictEqual(X.blockLabel({ kind: 'Tower', name: 'A' }), 'Tower A');
+assert.strictEqual(X.unitKey({ blocks: [{}, {}] }, 'Blk 511', ' #01-80 '), 'Blk 511 #01-80');
+assert.strictEqual(X.unitKey({ blocks: [{}] }, 'Tower A', '#01-80'), '#01-80', 'one building: the number alone is enough');
+const u1 = { unit: '#02-14', block: 'Tower A' };
+assert.deepStrictEqual(['All', 'Tower A', 'Tower B', '#02-14', '#09-09'].map(to => !!X.noticeFor({ audience: to }, u1)), [true, true, false, true, false]);
+
+// ── Moving in and out ──
+const mv = { units: [{ unit: 'A1', block: 'Tower A' }, { unit: 'A2', block: 'Tower A' }, { unit: 'B1', block: 'Tower B' }], depositRules: { moving: 300 }, deposits: [],
+  moveRequests: [{ id: 'm1', unit: 'A1', kind: 'Move in', date: '2027-01-10', window: 'Morning', status: 'Approved' }, { id: 'm2', unit: 'A2', kind: 'Move out', date: '2027-01-10', window: 'Morning', status: 'Approved' },
+    { id: 'm3', unit: 'B1', kind: 'Move in', date: '2027-01-10', window: 'Morning', status: 'Approved' }, { id: 'm4', unit: 'A2', kind: 'Move in', date: '2027-01-10', window: 'Morning', status: 'Pending review' }, { id: 'm5', unit: 'A1', kind: 'Move out', date: '2027-03-01', window: 'Morning', status: 'Approved' }] };
+assert.deepStrictEqual(X.moveClashes(mv, mv.moveRequests[0]).map(x => x.id), ['m2'], 'same building, same day and time; another tower or a pending request does not clash');
+assert.deepStrictEqual(X.movesAhead(mv, '2027-01-05').map(x => x.id), ['m1', 'm2', 'm3'], 'approved, within a fortnight');
+assert.deepStrictEqual(X.depositsToCollect(mv).map(x => [x.refId, x.amount]), [['m1', 300], ['m2', 300], ['m3', 300], ['m5', 300]]);
+
 console.log('All strata rule checks passed.');

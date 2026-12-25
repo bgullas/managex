@@ -129,13 +129,14 @@
         <div class="card-title"><i class="ti ti-adjustments"></i> What carries a deposit</div>
         <div class="grid2">
           <div class="form-row"><label class="form-label">Renovation works ($)</label><input class="inp" id="dr-reno" type="number" min="0" value="${rules.renovation || 0}"></div>
+          <div class="form-row"><label class="form-label">Moving in or out ($)</label><input class="inp" id="dr-move" type="number" min="0" value="${rules.moving || 0}"></div>
           ${s.facilities.map((f, i) => `<div class="form-row"><label class="form-label">${f.name} ($ per booking)</label><input class="inp" id="dr-f-${i}" type="number" min="0" value="${(rules.facilities || {})[f.name] || 0}"></div>`).join('')}
         </div>
         <button class="btn btn-sm btn-primary" onclick="saveDepositRules()"><i class="ti ti-device-floppy"></i> Save</button>
       </div>`;
   }
   function saveDepositRules() {
-    MX.set(s => { s.depositRules = { renovation: num('dr-reno'), facilities: Object.fromEntries(s.facilities.map((f, i) => [f.name, num('dr-f-' + i)])) }; });
+    MX.set(s => { s.depositRules = { renovation: num('dr-reno'), moving: num('dr-move'), facilities: Object.fromEntries(s.facilities.map((f, i) => [f.name, num('dr-f-' + i)])) }; });
     ok('Deposit amounts saved'); renderDeposits();
   }
   function collectDeposit(refId) {
@@ -208,7 +209,7 @@
     const s = state(), incidents = (s.incidents || []).slice().sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
     const points = s.patrolPoints || [], rounds = s.patrolRounds || [];
     const manager = !MX.remote || MX.user.role !== 'security';
-    root.innerHTML = `
+    root.innerHTML = securityMovesHtml() + `
       <div class="card" style="margin-bottom:14px">
         <div class="card-title" style="justify-content:space-between"><span><i class="ti ti-alert-octagon"></i> Incident reports <span class="badge b-amber" style="margin-left:6px">${incidents.filter(i => i.status !== 'Closed').length} open</span></span>
           <button class="btn btn-sm btn-primary" onclick="openIncidentModal()"><i class="ti ti-plus"></i> Report an incident</button></div>
@@ -300,6 +301,94 @@
     input.placeholder = 'Only the last 4 characters are kept';
     if (!on) input.value = '';
   }
+
+  /* ───────────── Moving in and out ───────────── */
+  const MOVE_WINDOWS = ['Morning (9am to 12pm)', 'Afternoon (1pm to 5pm)'];
+  const MOVE_BADGE = { 'Pending review': 'b-amber', 'Approved': 'b-green', 'Rejected': 'b-red', 'Completed': 'b-gray' };
+  function moveCard(m, actions) {
+    const s = state(), u = s.units.find(x => x.unit === m.unit) || {}, clash = m.status === 'Rejected' || m.status === 'Completed' ? [] : X.moveClashes(s, m);
+    return `<div class="card" style="margin-bottom:12px">
+      <div class="card-title" style="justify-content:space-between"><span><i class="ti ti-truck"></i> ${m.kind} · ${m.date} <span class="unit-tag" style="margin-left:6px">${m.unit}</span></span><span class="badge ${MOVE_BADGE[m.status] || 'b-gray'}">${m.status}</span></div>
+      <div class="stat-row"><span style="color:var(--mx-secondary)">Time</span><span>${m.window}</span></div>
+      <div class="stat-row"><span style="color:var(--mx-secondary)">Household</span><span>${u.owner || '—'}${u.block ? ' · ' + u.block : ''}</span></div>
+      <div class="stat-row"><span style="color:var(--mx-secondary)">Mover and vehicle</span><span>${m.mover || '—'}${m.plate ? ' · ' + m.plate : ''}</span></div>
+      <div class="stat-row"><span style="color:var(--mx-secondary)">Contact on the day</span><span>${m.contact || '—'}</span></div>
+      ${m.notes ? `<div class="stat-row"><span style="color:var(--mx-secondary)">Notes</span><span style="text-align:right;max-width:65%">${m.notes}</span></div>` : ''}
+      ${m.reason ? `<div class="stat-row"><span style="color:var(--mx-secondary)">Reason given</span><span>${m.reason}</span></div>` : ''}
+      ${clash.length ? `<div style="font-size:12px;color:var(--mx-amber);margin-top:8px"><i class="ti ti-alert-triangle"></i> Same building, same time: ${clash.map(c => `${c.unit} (${c.kind.toLowerCase()})`).join(', ')}. They would share the lift.</div>` : ''}
+      ${actions ? `<div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap">${actions}</div>` : ''}</div>`;
+  }
+  function renderMoves() {
+    const root = $('moves-root'); if (!root) return;
+    const list = (state().moveRequests || []).slice().sort((a, b) => a.date.localeCompare(b.date));
+    const pendingList = list.filter(m => m.status === 'Pending review'), coming = list.filter(m => m.status === 'Approved'), past = list.filter(m => m.status === 'Rejected' || m.status === 'Completed').reverse();
+    const section = (title, items, actions) => `<div class="section-hdr" style="margin-top:6px"><div class="section-hdr-title">${title} (${items.length})</div></div>${items.map(m => moveCard(m, actions(m))).join('') || `<div class="card" style="margin-bottom:12px">${emptyState('ti-truck', 'None', '')}</div>`}`;
+    root.innerHTML = section('Waiting for a decision', pendingList, m => `<button class="btn btn-sm btn-success" onclick="decideMove('${m.id}','Approved')"><i class="ti ti-check"></i> Approve</button><button class="btn btn-sm btn-danger" onclick="decideMove('${m.id}','Rejected')"><i class="ti ti-x"></i> Reject</button>`)
+      + section('Approved and coming up', coming, m => `<button class="btn btn-sm btn-success" onclick="decideMove('${m.id}','Completed')">Mark completed</button><button class="btn btn-sm" onclick="printMove('${m.id}')"><i class="ti ti-printer"></i> Print permit</button>`)
+      + section('Finished or rejected', past.slice(0, 8), () => '')
+      + `<p style="font-size:11.5px;color:var(--mx-muted)">Approved moves appear on the Security Dashboard for the fortnight before the day. A moving deposit, if one is set under Finance → Deposits, shows there as still to collect.</p>`;
+  }
+  function decideMove(id, status) {
+    let reason = '';
+    if (status === 'Rejected') { reason = prompt('Reason for rejecting (shown to the resident):'); if (reason === null) return; }
+    MX.set(s => { const m = s.moveRequests.find(x => x.id === id); m.status = status; if (reason) m.reason = reason.trim(); m.decidedOn = today(); });
+    ok(status === 'Approved' ? 'Move approved; security can now see it' : status === 'Completed' ? 'Move marked completed' : 'Move rejected');
+    renderMoves(); if (global.renderNav) global.renderNav();
+  }
+  function openMoveModal() {
+    openModal('Record a move', `
+      <div class="grid2"><div class="form-row"><label class="form-label">Unit</label><select class="inp" id="mv-unit">${unitOptions()}</select></div>
+      <div class="form-row"><label class="form-label">Moving</label><select class="inp" id="mv-kind"><option>Move in</option><option>Move out</option></select></div>
+      <div class="form-row"><label class="form-label">Date</label><input class="inp" id="mv-date" type="date" value="${X.addDays(today(), 7)}"></div>
+      <div class="form-row"><label class="form-label">Time</label><select class="inp" id="mv-window">${MOVE_WINDOWS.map(w => `<option>${w}</option>`).join('')}</select></div>
+      <div class="form-row"><label class="form-label">Mover</label><input class="inp" id="mv-mover" placeholder="Company, or self-move"></div>
+      <div class="form-row"><label class="form-label">Lorry plate</label><input class="inp" id="mv-plate" placeholder="Optional"></div></div>
+      <div class="form-row"><label class="form-label">Contact on the day</label><input class="inp" id="mv-contact" placeholder="+65 XXXX XXXX"></div>
+      <div class="form-row"><label class="form-label">Notes</label><input class="inp" id="mv-notes" placeholder="e.g. piano; needs lift padding"></div>
+      <button class="btn btn-primary" style="width:100%;justify-content:center" onclick="submitMove()">Record as approved</button>`);
+  }
+  function submitMove() {
+    if (!$('mv-unit').value || !$('mv-date').value) return err('Choose the unit and the date');
+    MX.set(s => { s.moveRequests = s.moveRequests || []; s.moveRequests.push({ id: MX.uid('mv'), unit: $('mv-unit').value, kind: $('mv-kind').value, date: $('mv-date').value, window: $('mv-window').value, mover: $('mv-mover').value.trim(), plate: $('mv-plate').value.trim().toUpperCase(), contact: $('mv-contact').value.trim(), notes: $('mv-notes').value.trim(), status: 'Approved', submitted: today(), decidedOn: today() }); });
+    closeModal(); ok('Move recorded; security can now see it'); renderMoves();
+  }
+  function printMove(id) {
+    const m = state().moveRequests.find(x => x.id === id), u = state().units.find(x => x.unit === m.unit) || {};
+    MXUtil.printRecord(`${m.kind} permit: Unit ${m.unit}`, `<table><tr><th>Unit</th><td>${m.unit}${u.block ? ' (' + u.block + ')' : ''}</td></tr><tr><th>Household</th><td>${u.owner || ''}</td></tr><tr><th>Date and time</th><td>${m.date}, ${m.window}</td></tr>
+      <tr><th>Mover</th><td>${m.mover || ''}</td></tr><tr><th>Lorry plate</th><td>${m.plate || ''}</td></tr><tr><th>Contact on the day</th><td>${m.contact || ''}</td></tr><tr><th>Notes</th><td>${m.notes || ''}</td></tr></table>
+      <p>Show this permit at the gate. Use the service lift only, keep lift padding in place, and clear all packing material from common areas.</p><p>Approved for the Management Corporation: ______________________</p>`);
+  }
+  function securityMovesHtml() {
+    const s = state(), list = X.movesAhead(s, today());
+    return `<div class="card" style="margin-bottom:14px"><div class="card-title"><i class="ti ti-truck"></i> Moving in and out, next 14 days</div>
+      ${list.map(m => { const u = s.units.find(x => x.unit === m.unit) || {}; return `<div class="stat-row"><div><div style="font-weight:500">${m.kind} · ${m.unit}${u.block ? ' · ' + u.block : ''} ${m.date === today() ? '<span class="badge b-amber" style="margin-left:6px">Today</span>' : ''}</div>
+        <div style="font-size:11px;color:var(--mx-muted)">${m.date}, ${m.window} · ${m.mover || 'Mover not stated'}${m.plate ? ' · ' + m.plate : ''}${m.contact ? ' · ' + m.contact : ''}${m.notes ? ' · ' + m.notes : ''}</div></div></div>`; }).join('') || emptyState('ti-truck', 'No approved moves in the next 14 days', '')}</div>`;
+  }
+
+  /* ───────────── Towers and blocks (in Settings) ───────────── */
+  function renderBlocks() {
+    const root = $('blocks-root'); if (!root) return;
+    const s = state(), list = s.blocks || [];
+    root.innerHTML = `<div class="card" style="margin-bottom:14px">
+      <div class="card-title"><i class="ti ti-building-skyscraper"></i> Towers and blocks</div>
+      <p style="color:var(--mx-secondary);font-size:12.5px;margin-bottom:10px">List each building on the estate and say whether it is a tower or a block; an estate can have both. Units are then added to a building, notices can be sent to one building, and with more than one building the building name goes in front of the unit number (for example "Blk 511 #01-80").</p>
+      ${list.map(b => { const n = s.units.filter(u => u.block === X.blockLabel(b)).length; return `<div class="stat-row"><div><span class="badge ${b.kind === 'Block' ? 'b-blue' : 'b-teal'}">${b.kind}</span> <strong style="margin-left:6px">${X.blockLabel(b)}</strong> <span style="font-size:11.5px;color:var(--mx-muted);margin-left:8px">${b.floors ? b.floors + ' floors · ' : ''}${n} unit${n === 1 ? '' : 's'} on record</span></div>
+        <button class="btn btn-sm btn-danger" onclick="removeBlock('${b.id}')" ${n ? 'disabled title="Units are recorded in this building"' : ''}>Remove</button></div>`; }).join('') || emptyState('ti-building-skyscraper', 'No buildings listed yet', 'A single-building estate can leave this empty.')}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:12px">
+        <div><label class="form-label">Kind</label><select class="inp" id="blk-kind" style="width:110px"><option>Tower</option><option>Block</option></select></div>
+        <div><label class="form-label">Name or number</label><input class="inp" id="blk-name" placeholder="e.g. A or 511" style="width:150px"></div>
+        <div><label class="form-label">Floors</label><input class="inp" id="blk-floors" type="number" min="1" style="width:90px"></div>
+        <button class="btn btn-sm btn-primary" onclick="addBlock()"><i class="ti ti-plus"></i> Add</button>
+      </div></div>`;
+  }
+  function addBlock() {
+    const name = $('blk-name').value.trim(), kind = $('blk-kind').value; if (!name) return err('Enter the tower or block name');
+    const label = X.blockLabel({ kind, name });
+    if ((state().blocks || []).some(b => X.blockLabel(b).toLowerCase() === label.toLowerCase())) return err(`${label} is already listed`);
+    MX.set(s => { s.blocks = s.blocks || []; s.blocks.push({ id: MX.uid('bk'), kind, name, floors: Math.max(0, Math.round(num('blk-floors'))) || '' }); });
+    ok(`${label} added`); renderBlocks();
+  }
+  function removeBlock(id) { MX.set(s => { s.blocks = s.blocks.filter(b => b.id !== id); }); renderBlocks(); }
 
   /* ───────────── Facilities: add, edit, close for maintenance ───────────── */
   function renderFacilityRegistry() {
@@ -459,6 +548,8 @@
     renderSecurityOps, openIncidentModal, submitIncident, closeIncident, printIncident, startRound, checkPoint, finishRound, addPatrolPoint, removePatrolPoint,
     renderPrivacy, savePrivacy, applyIdPolicy,
     renderPlanned, saveSla, markPmDone, raisePmTicket, openPmModal, submitPm, deletePm,
+    renderMoves, decideMove, openMoveModal, submitMove, printMove,
+    renderBlocks, addBlock, removeBlock,
     renderFacilityRegistry, openFacilityModal, submitFacility, openClosureModal, closureImpact, submitClosure, reopenFacility, cancelClosure,
   });
 })(window);
