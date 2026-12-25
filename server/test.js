@@ -174,6 +174,44 @@ async function save(c, mutate) {
     assert.strictEqual(b.state.units[0].feeStatus, 'Paid');
     assert.strictEqual(Object.values(b.state.feeRecords['#03-01'])[0], 'paid');
 
+    // Strata ledger: the manager raises contributions; the resident sees only their own invoice.
+    const X = globalThis.MXStrata;
+    const sixtyAgo = X.addDays((await state(pm)).today, -60), inTen = X.addDays((await state(pm)).today, 10);
+    r = await save(pm, s => {
+      s.units[0].shareValue = 6; s.units[1].shareValue = 5;
+      s.ledger = { ...X.DEFAULT_LEDGER, mgmtRate: 10, sinkRate: 2 };
+      let n = 0; X.runLevy(s, sixtyAgo, (p) => `${p}-t${++n}`);
+      s.meetings.push({ id: 'm1', type: 'Annual General Meeting', date: inTen, status: 'Voting open', attendance: { '#03-02': { inPerson: true } }, motions: [{ id: 'q1', title: 'Budget', resolutionType: 'Ordinary resolution', votes: { '#03-02': 'against' } }] });
+    });
+    assert.strictEqual(r.status, 200, r.text);
+    b = await state(rita);
+    assert.deepStrictEqual(b.state.levyInvoices.map(i => [i.unit, i.mgmt + i.sink]), [['#03-01', 216]], '6 shares x $12 x 3 months');
+    assert.deepStrictEqual(b.state.meetings[0].motions[0].votes, {}, 'another unit\'s vote is not shown');
+    assert.deepStrictEqual(b.state.meetings[0].attendance, {});
+    // In arrears 3 days before the meeting: the vote is not counted.
+    await save(rita, s => { s.meetings[0].motions[0].votes['#03-01'] = 'for'; });
+    assert.deepStrictEqual((await state(pm)).state.meetings[0].motions[0].votes, { '#03-02': 'against' });
+    // Paying through the sandbox clears the oldest invoice; then the vote counts, for own unit only.
+    r = await rita('POST', '/api/v1/payments/intent', { period: 'Contributions', amount: 216 });
+    await rita('POST', `/api/v1/sandbox/simulate-payment/${r.json.id}`, {});
+    b = await state(pm);
+    assert.strictEqual(b.state.levyInvoices.find(i => i.unit === '#03-01').paid, 216);
+    assert.strictEqual(b.state.receipts.length, 1);
+    await save(rita, s => { s.meetings[0].motions[0].votes['#03-01'] = 'for'; s.meetings[0].motions[0].votes['#03-02'] = 'for'; s.meetings[0].status = 'Closed'; s.levyInvoices = []; });
+    b = await state(pm);
+    assert.deepStrictEqual(b.state.meetings[0].motions[0].votes, { '#03-02': 'against', '#03-01': 'for' });
+    assert.strictEqual(b.state.meetings[0].status, 'Voting open');
+    assert.strictEqual(b.state.levyInvoices.length, 2, 'a resident cannot remove invoices');
+    assert.strictEqual(X.motionResult(b.state, b.state.meetings[0], b.state.meetings[0].motions[0]).carried, true, '#03-02 still owes, so its vote against is not counted; only #03-01 (for) is');
+    // Head office sees each of its properties in a few numbers; a property manager does not.
+    r = await ma('GET', '/api/portfolio');
+    assert.strictEqual(r.status, 200, r.text);
+    assert.strictEqual(r.json.properties.length, 1);
+    assert.strictEqual(r.json.properties[0].overdue, 180, '5 shares x $12 x 3 months, 30 days past due');
+    assert.strictEqual(r.json.properties[0].unitsInArrears, 1);
+    assert.strictEqual((await pm('GET', '/api/portfolio')).status, 403);
+    assert.strictEqual((await sa('GET', '/api/portfolio')).json.properties.length, 2);
+
     // The sample property belongs to the other company and has its dated sample data moved to today.
     const fr = await signIn('frontline.admin', frontPw, 'frontline-admin-pass');
     b = await state(fr);

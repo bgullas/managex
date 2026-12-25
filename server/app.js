@@ -19,8 +19,10 @@ const SESSION_DAYS = 14;
 const MAX_BODY = 12 * 1024 * 1024;
 const DEMO_BASE_DATE = '2025-06-24';
 
+require(path.join(ROOT, 'assets', 'strata-core.js'));
 require(path.join(ROOT, 'assets', 'app-state.js'));
 const seed = globalThis.MX.seed;
+const Strata = globalThis.MXStrata;
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
@@ -65,6 +67,8 @@ function emptyState() {
   for (const k of Object.keys(s)) if (Array.isArray(s[k])) s[k] = [];
   s.feeRecords = {};
   s.governance = { lastAGMDate: todayISO() };
+  s.ledger = { ...Strata.DEFAULT_LEDGER };
+  s.buildingProfile = {};
   s.paynow = { mode: 'generated', uen: '', refPrefix: 'MX', uploadedQrDataUrl: null, uploadedQrName: null };
   return s;
 }
@@ -85,7 +89,10 @@ function demoState() {
     if (v && typeof v === 'object') { for (const k of Object.keys(v)) v[k] = walk(v[k]); return v; }
     return v;
   };
-  return walk(s);
+  walk(s);
+  // Quarter names follow the moved dates.
+  for (const inv of s.levyInvoices) { inv.period = Strata.quarterLabel(inv.issued); inv.no = `LV-${inv.period.replace(' ', '-')}-${inv.unit.replace(/[^0-9]/g, '')}`; }
+  return s;
 }
 
 async function migrate() {
@@ -107,6 +114,18 @@ async function migrate() {
     await q(`INSERT INTO properties (id, ma_id, name, address, units, state) VALUES ('prop-riviera','ma-demo','Riviera Gardens','Bishan, SG',312,$1)`,
       [JSON.stringify(demoState())]);
     console.log('Loaded the sample managing agent and property.');
+  }
+  // When a release adds a new kind of record, give the sample property its sample data for it.
+  const sample = await q(`SELECT state FROM properties WHERE id = 'prop-riviera'`);
+  if (sample.rowCount) {
+    const cur = sample.rows[0].state, demo = demoState();
+    let changed = false;
+    for (const k of Object.keys(demo)) if (!(k in cur)) { cur[k] = demo[k]; changed = true; }
+    for (const u of cur.units || []) {
+      const d = demo.units.find(x => x.unit === u.unit);
+      if (d && u.shareValue === undefined) { u.shareValue = d.shareValue; changed = true; }
+    }
+    if (changed) await q(`UPDATE properties SET state = $1, version = version + 1 WHERE id = 'prop-riviera'`, [JSON.stringify(cur)]);
   }
 }
 
@@ -187,8 +206,9 @@ async function currentPropertyId(user) {
 /* ───────────────────────── what each role may read and change ───────────────────────── */
 const SECURITY_READ = ['units', 'vehicles', 'guests', 'accessLog', 'parcels', 'contractorSchedule', 'facilities', 'bookings', 'announcements'];
 const SECURITY_WRITE = ['guests', 'accessLog', 'parcels'];
-const RESIDENT_OWN = ['guests', 'vehicles', 'payments', 'parcels', 'renovationRequests', 'feedback', 'maintenanceTickets', 'accessLog'];
-const RESIDENT_SHARED = ['facilities', 'announcements', 'documents', 'paynow', 'councilMembers'];
+const RESIDENT_OWN = ['guests', 'vehicles', 'payments', 'parcels', 'renovationRequests', 'feedback', 'maintenanceTickets', 'accessLog', 'levyInvoices', 'receipts'];
+const RESIDENT_SHARED = ['facilities', 'announcements', 'documents', 'paynow', 'councilMembers', 'ledger'];
+const VOTE_CHOICES = ['for', 'against', 'abstain'];
 const RESIDENT_WRITE = ['guests', 'vehicles', 'bookings', 'renovationRequests', 'feedback', 'maintenanceTickets'];
 // Collections where the office, not the resident, decides the status.
 const OFFICE_DECIDES = { vehicles: 'Under review', renovationRequests: 'Pending review', feedback: 'Open', maintenanceTickets: 'Open' };
@@ -213,6 +233,9 @@ function filterStateFor(user, master) {
   // Other households' bookings are needed to show which slots are taken, but not whose they are.
   out.bookings = (master.bookings || []).map(b => b.unit === unit ? b : { ...b, unit: 'Another unit' });
   out.polls = (master.polls || []).map(p => ({ ...p, voters: {}, proxyVotes: [] }));
+  // A resident sees each meeting and its motions, with only their own unit's attendance and vote.
+  const own = (o) => (o && unit in o ? { [unit]: o[unit] } : {});
+  out.meetings = (master.meetings || []).map(m => ({ ...m, attendance: own(m.attendance), motions: (m.motions || []).map(mo => ({ ...mo, votes: own(mo.votes) })) }));
   return out;
 }
 
@@ -238,6 +261,17 @@ function mergeStateFrom(user, master, incoming) {
       return { ...x, status: was ? was.status : OFFICE_DECIDES[k] };
     });
     next[k] = existing.filter(x => x.unit !== unit).concat(mine);
+  }
+  // A vote from the phone counts only while voting is open and the unit is entitled to vote.
+  if (Array.isArray(incoming.meetings)) {
+    next.meetings = (master.meetings || []).map(m => {
+      const inc = incoming.meetings.find(x => x && x.id === m.id);
+      if (!inc || m.status !== 'Voting open' || !Strata.eligibleToVote(master, unit, m.date)) return m;
+      return { ...m, motions: (m.motions || []).map(mo => {
+        const choice = ((inc.motions || []).find(x => x && x.id === mo.id) || {}).votes;
+        return choice && VOTE_CHOICES.includes(choice[unit]) ? { ...mo, votes: { ...mo.votes, [unit]: choice[unit] } } : mo;
+      }) };
+    });
   }
   return next;
 }
@@ -419,6 +453,10 @@ async function recordPaidIntent(intent) {
       s.feeRecords = s.feeRecords || {};
       s.feeRecords[intent.unit] = s.feeRecords[intent.unit] || {};
       s.feeRecords[intent.unit][MONTHS[now.getUTCMonth()]] = 'paid';
+      // Where contributions have been raised, the money goes against the oldest unpaid invoice first.
+      if ((s.levyInvoices || []).some(i => i.unit === intent.unit)) {
+        Strata.allocateReceipt(s, intent.unit, Number(intent.amount), { date: todayISO(), method: 'PayNow', ref: intent.reference }, (p) => p + '_' + crypto.randomBytes(4).toString('hex'));
+      }
       await c.query(`UPDATE properties SET state = $2, version = version + 1 WHERE id = $1`, [intent.property_id, JSON.stringify(s)]);
     }
     await c.query('COMMIT');
@@ -560,6 +598,16 @@ async function handleApi(req, res, pathname, url) {
     await q(`INSERT INTO properties (id, ma_id, name, address, units, state) VALUES ($1,$2,$3,$4,$5,$6)`,
       [id, maId, name, String(body.address || '').trim().slice(0, 200), Math.max(0, Math.min(100000, Number(body.units) || 0)), JSON.stringify(emptyState())]);
     return send(res, 201, { ok: true, id });
+  }
+
+  // Each property in a few numbers, for the managing agent's head office (and BluGraph).
+  if (pathname === '/api/portfolio' && m === 'GET') {
+    if (user.role !== 'ma_admin' && user.role !== 'super_admin') throw bad(403, 'forbidden', 'Only a managing agent admin can see the portfolio.');
+    const r = user.role === 'ma_admin'
+      ? await q(`SELECT id, ma_id, name, units, state FROM properties WHERE ma_id = $1 ORDER BY created_at`, [user.ma_id])
+      : await q(`SELECT id, ma_id, name, units, state FROM properties ORDER BY created_at`);
+    const today = todayISO();
+    return send(res, 200, { today, properties: r.rows.map(p => ({ id: p.id, maCompanyId: p.ma_id, name: p.name, units: p.units, ...Strata.propertySummary(p.state, today) })) });
   }
 
   if (pathname === '/api/users' && m === 'GET') return send(res, 200, { users: await listUsers(user) });

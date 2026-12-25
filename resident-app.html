@@ -7,9 +7,10 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
 <script src="assets/boot.js"></script>
-<script src="assets/app-state.js?v=4"></script>
-<script src="assets/app-utils.js?v=4"></script>
-<script src="assets/paynow-sandbox.js?v=4"></script>
+<script src="assets/strata-core.js?v=5"></script>
+<script src="assets/app-state.js?v=5"></script>
+<script src="assets/app-utils.js?v=5"></script>
+<script src="assets/paynow-sandbox.js?v=5"></script>
 <style>
 :root {
   --mx-bg: #0D0F12;
@@ -113,6 +114,12 @@ body {
 .b-gray { background: #ffffff10; color: var(--mx-secondary); }
 .b-blue { background: var(--mx-blue-dim); color: var(--mx-blue); }
 .b-teal { background: var(--mx-teal-dim); color: var(--mx-teal); }
+.b-red { background: var(--mx-red-dim); color: var(--mx-red); }
+.seg { display: flex; gap: 6px; background: var(--mx-panel); border: 1px solid var(--mx-border); border-radius: var(--r-md); padding: 4px; margin-bottom: 12px; }
+.seg-btn { flex: 1; padding: 8px 6px; border: none; border-radius: var(--r-sm); background: transparent; color: var(--mx-secondary); font-size: 12.5px; font-weight: 500; font-family: inherit; cursor: pointer; }
+.seg-btn.active { background: var(--mx-teal-dim); color: var(--mx-teal); }
+.vote-btn { flex: 1; padding: 10px 6px; border-radius: var(--r-sm); border: 1px solid var(--mx-border); background: var(--mx-panel); color: var(--mx-text); font-size: 13px; font-family: inherit; cursor: pointer; }
+.vote-btn.chosen { background: var(--mx-teal-dim); border-color: var(--mx-teal); color: var(--mx-teal); font-weight: 600; }
 
 /* Invite form */
 .invite-form { display: none; }
@@ -197,6 +204,12 @@ body {
         <div class="qa" onclick="switchView('services')"><div class="qa-icon qa-blue"><i class="ti ti-phone" aria-hidden="true"></i></div><div class="qa-label">Services info</div></div>
         <div class="qa" onclick="switchView('updates')"><div class="qa-icon qa-green"><i class="ti ti-cloud" aria-hidden="true"></i></div><div class="qa-label">Updates</div></div>
       </div>
+      <div class="quick-actions" style="padding-top:0">
+        <div class="qa" onclick="switchView('notices')"><div class="qa-icon qa-amber"><i class="ti ti-speakerphone" aria-hidden="true"></i></div><div class="qa-label">Notice board</div></div>
+        <div class="qa" onclick="switchView('applications')"><div class="qa-icon qa-teal"><i class="ti ti-forms" aria-hidden="true"></i></div><div class="qa-label">My applications</div></div>
+        <div class="qa" onclick="switchView('vote')"><div class="qa-icon qa-purple"><i class="ti ti-gavel" aria-hidden="true"></i></div><div class="qa-label">Meetings &amp; voting</div></div>
+        <div class="qa" onclick="switchView('payment')"><div class="qa-icon qa-blue"><i class="ti ti-receipt-2" aria-hidden="true"></i></div><div class="qa-label">My account</div></div>
+      </div>
 
       <div class="section">
         <div class="section-label">Management fee</div>
@@ -263,7 +276,7 @@ body {
           <div style="font-size:42px;font-weight:700;color:var(--mx-white);margin:10px 0" id="pay-amount"></div>
           <div style="font-size:12px;color:var(--mx-secondary);margin-bottom:24px">Due by the end of the month</div>
 
-          <div style="border:2px solid #D4537E;border-radius:var(--r-lg);padding:22px;background:#fff;margin-bottom:18px">
+          <div id="pay-qr-frame" style="border:2px solid #D4537E;border-radius:var(--r-lg);padding:22px;background:#fff;margin-bottom:18px">
             <div style="font-size:14px;font-weight:700;color:#D4537E;margin-bottom:14px">PayNow</div>
             <div id="pay-qr-box" style="display:flex;justify-content:center;margin-bottom:12px"></div>
             <div style="font-size:13px;font-weight:700;color:#222" id="pay-uen">UEN: 202411234A</div>
@@ -277,6 +290,11 @@ body {
           <button class="pay-btn" id="rs-simulate-btn" style="display:none;margin-top:10px;background:var(--mx-amber)" onclick="simulateSandboxPayment()"><i class="ti ti-device-mobile" aria-hidden="true"></i> Sandbox: simulate completing payment in banking app</button>
           <button class="pay-btn" id="rs-mark-paid-btn" onclick="markFeePaid()" style="margin-top:10px"><i class="ti ti-check" aria-hidden="true"></i> Mark as paid (simulate, no backend)</button>
           <button class="btn-secondary" style="margin-top:10px"><i class="ti ti-credit-card" aria-hidden="true"></i> Credit card — coming soon</button>
+        </div>
+
+        <div style="margin-top:14px">
+          <div class="section-label">My account</div>
+          <div class="card" id="pay-account-list"></div>
         </div>
 
         <div style="margin-top:14px">
@@ -361,6 +379,49 @@ body {
           <button class="btn-secondary" style="margin-top:10px" onclick="residentSignOut()"><i class="ti ti-logout" aria-hidden="true"></i> Sign out</button>
         </div>
       </div>
+    </div>
+
+    <!-- NOTICE BOARD -->
+    <div class="view" id="view-notices">
+      <div class="app-header" style="padding-bottom:14px">
+        <div class="header-row">
+          <button onclick="switchView('home')" style="background:none;border:none;color:var(--mx-teal);font-size:14px;cursor:pointer;display:flex;align-items:center;gap:4px"><i class="ti ti-chevron-left" aria-hidden="true"></i> Back</button>
+        </div>
+        <div style="font-size:20px;font-weight:600;color:var(--mx-white);margin-top:6px">Notice board</div>
+      </div>
+      <div class="section">
+        <div class="seg" id="notices-seg"><button class="seg-btn active" data-tab="announcements" onclick="setSeg('notices','announcements')">Announcements</button><button class="seg-btn" data-tab="documents" onclick="setSeg('notices','documents')">Documents</button></div>
+        <div id="notices-list"></div>
+      </div>
+    </div>
+
+    <!-- MY APPLICATIONS -->
+    <div class="view" id="view-applications">
+      <div class="app-header" style="padding-bottom:14px">
+        <div class="header-row">
+          <button onclick="switchView('home')" style="background:none;border:none;color:var(--mx-teal);font-size:14px;cursor:pointer;display:flex;align-items:center;gap:4px"><i class="ti ti-chevron-left" aria-hidden="true"></i> Back</button>
+        </div>
+        <div style="font-size:20px;font-weight:600;color:var(--mx-white);margin-top:6px">My applications</div>
+      </div>
+      <div class="section">
+        <div class="seg" id="applications-seg"><button class="seg-btn active" data-tab="sent" onclick="setSeg('applications','sent')">Sent</button><button class="seg-btn" data-tab="approved" onclick="setSeg('applications','approved')">Approved</button><button class="seg-btn" data-tab="rejected" onclick="setSeg('applications','rejected')">Not approved</button></div>
+        <div id="applications-list"></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px">
+          <button class="btn-secondary" onclick="switchView('vehicles')"><i class="ti ti-car" aria-hidden="true"></i> Register a vehicle</button>
+          <button class="btn-secondary" onclick="switchView('renovation')"><i class="ti ti-hammer" aria-hidden="true"></i> Renovation request</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- MEETINGS AND VOTING -->
+    <div class="view" id="view-vote">
+      <div class="app-header" style="padding-bottom:14px">
+        <div class="header-row">
+          <button onclick="switchView('home')" style="background:none;border:none;color:var(--mx-teal);font-size:14px;cursor:pointer;display:flex;align-items:center;gap:4px"><i class="ti ti-chevron-left" aria-hidden="true"></i> Back</button>
+        </div>
+        <div style="font-size:20px;font-weight:600;color:var(--mx-white);margin-top:6px">Meetings and voting</div>
+      </div>
+      <div class="section"><div id="vote-list"></div></div>
     </div>
 
     <!-- RENOVATION REQUEST -->
@@ -505,7 +566,8 @@ body {
 <script>
 const VIEW_NAV_MAP = {
   home:'bn-home', guests:'bn-guests', book:'bn-book', payment:'bn-payment', profile:'bn-profile',
-  vehicles: null, renovation: null, feedback: null, services: null, updates: null
+  vehicles: null, renovation: null, feedback: null, services: null, updates: null,
+  notices: null, applications: null, vote: null
 };
 
 // On the server the unit comes from the signed-in resident's account.
@@ -676,10 +738,20 @@ function renderPaymentView() {
   const s = MX.get();
   const u = unitInfo();
   const nextMonthAbbr = MONTHS[(new Date().getMonth() + 1) % 12];
-  document.getElementById('pay-unit-period').textContent = `Unit ${u.unit} · ${new Date().toLocaleString('en-SG',{month:'long'})} ${new Date().getFullYear()}`;
-  document.getElementById('pay-amount').textContent = `$${u.monthlyFee}`;
+  const due = amountToPay();
+  document.getElementById('pay-unit-period').textContent = due.fromLedger ? `Unit ${u.unit} · contributions unpaid` : `Unit ${u.unit} · ${new Date().toLocaleString('en-SG',{month:'long'})} ${new Date().getFullYear()}`;
+  document.getElementById('pay-amount').textContent = '$' + due.amount.toLocaleString('en-SG', { minimumFractionDigits: due.fromLedger ? 2 : 0 });
+  document.getElementById('rs-pay-now-btn').style.display = due.amount > 0 ? '' : 'none';
+  document.getElementById('pay-qr-frame').style.display = due.amount > 0 ? '' : 'none';
+  if (due.fromLedger && !(due.amount > 0)) document.getElementById('pay-unit-period').textContent = `Unit ${u.unit} · all contributions paid`;
+  const myInvoices = (s.levyInvoices || []).filter(i => i.unit === u.unit).sort((a, b) => b.issued.localeCompare(a.issued));
+  document.getElementById('pay-account-list').innerHTML = myInvoices.length ? myInvoices.map(i => {
+    const o = MXStrata.outstanding(i), late = o > 0 && MXStrata.daysBetween(i.due, MX.today()) > 0;
+    return `<div class="access-item"><div style="flex:1"><div style="font-size:13px;color:var(--mx-text)">${i.period} contribution</div><div style="font-size:11px;color:var(--mx-muted)">Management $${i.mgmt.toLocaleString()} · Sinking $${i.sink.toLocaleString()}${i.gst ? ' · GST $' + i.gst.toLocaleString() : ''}${i.interest ? ' · Interest $' + i.interest.toLocaleString() : ''} · due ${i.due}</div></div>
+      ${o > 0 ? `<span class="badge ${late ? 'b-red' : 'b-amber'}">$${o.toLocaleString('en-SG', { minimumFractionDigits: 2 })}${late ? ' overdue' : ' to pay'}</span>` : '<span class="badge b-green">Paid</span>'}</div>`;
+  }).join('') : emptyStateHtml('ti-receipt-2', 'No contribution invoices yet', '');
   const ref = `RG-${u.unit.replace('#','')}-${nextMonthAbbr.toUpperCase()}${String(new Date().getFullYear()).slice(2)}`;
-  const payload = MXUtil.buildPayNowPayload('202411234A', u.monthlyFee, ref);
+  const payload = MXUtil.buildPayNowPayload('202411234A', due.amount, ref);
   document.getElementById('pay-qr-box').innerHTML = MXUtil.renderQR(payload, 150);
   document.getElementById('pay-uen').textContent = 'UEN: 202411234A';
   document.getElementById('pay-ref').textContent = `Ref: ${ref}`;
@@ -706,15 +778,23 @@ async function refreshResidentSandboxStatus() {
     : '<span class="dot"></span> Sandbox backend offline — using client-side QR';
 }
 
+/* What the resident is asked to pay: the unpaid contribution invoices where the office has
+   raised them, otherwise the flat monthly fee. */
+function amountToPay() {
+  const s = MX.get(), u = unitInfo();
+  if ((s.levyInvoices || []).some(i => i.unit === u.unit)) return { amount: Math.max(0, MXStrata.unitBalance(s, u.unit)), fromLedger: true };
+  return { amount: Number(u.monthlyFee) || 0, fromLedger: false };
+}
 async function payNowSandboxFlow() {
   const u = unitInfo();
+  if (!(amountToPay().amount > 0)) { MXUtil.toast('Nothing to pay right now', 'info'); return; }
   if (!window.MXPayNowSandbox || !(await MXPayNowSandbox.checkHealth())) {
     MXUtil.toast('Sandbox backend offline — showing client-side QR only', 'info');
     return;
   }
   try {
     const period = `${new Date().toLocaleString('en-SG',{month:'long'})} ${new Date().getFullYear()}`;
-    const intent = await MXPayNowSandbox.createIntent({ unit: u.unit, period, amount: u.monthlyFee });
+    const intent = await MXPayNowSandbox.createIntent({ unit: u.unit, period, amount: amountToPay().amount });
     rsActiveIntent = intent.id;
     document.getElementById('pay-qr-box').innerHTML = MXUtil.renderQR(intent.qrPayload, 150);
     document.getElementById('pay-uen').textContent = 'Dynamic QR (sandbox)';
@@ -1040,6 +1120,81 @@ function renderView(id) {
   if (id === 'feedback') renderFeedbackView();
   if (id === 'services') { /* static content, no render needed */ }
   if (id === 'updates') renderUpdatesView();
+  if (id === 'notices') renderNoticesView();
+  if (id === 'applications') renderApplicationsView();
+  if (id === 'vote') renderVoteView();
+}
+
+/* ════════════════════════════════════════════════════════════════
+   NOTICE BOARD, MY APPLICATIONS, MEETINGS AND VOTING
+   ════════════════════════════════════════════════════════════════ */
+const segState = { notices: 'announcements', applications: 'sent' };
+function setSeg(group, tab) {
+  segState[group] = tab;
+  document.querySelectorAll(`#${group}-seg .seg-btn`).forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  renderView(group);
+}
+function renderNoticesView() {
+  const s = MX.get(), box = document.getElementById('notices-list');
+  if (segState.notices === 'documents') {
+    box.innerHTML = s.documents.length ? `<div class="card">${s.documents.map(d => `
+      <div class="access-item"><div class="access-icon qa-blue" style="width:38px;height:38px"><i class="ti ti-file-text" aria-hidden="true"></i></div>
+      <div class="access-info"><div class="access-name">${d.name}</div><div class="access-sub">${d.category} · ${d.date}</div></div></div>`).join('')}</div>`
+      : `<div class="card">${emptyStateHtml('ti-files', 'No documents shared yet', '')}</div>`;
+    return;
+  }
+  box.innerHTML = s.announcements.length ? s.announcements.map(a => `
+    <div class="card" style="margin-bottom:10px">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div style="font-size:14px;font-weight:600;color:var(--mx-white)">${a.title}</div>${a.priority === 'High' ? '<span class="badge b-amber">Important</span>' : ''}</div>
+      <div style="font-size:11px;color:var(--mx-teal);margin:3px 0 8px">${a.posted || ''}</div>
+      <div style="font-size:13px;color:var(--mx-secondary);line-height:1.5">${a.body || ''}</div>
+    </div>`).join('') : `<div class="card">${emptyStateHtml('ti-speakerphone', 'No announcements yet', '')}</div>`;
+}
+function renderApplicationsView() {
+  const s = MX.get(), u = unitInfo();
+  const bucket = (status) => /approved/i.test(status) && !/not/i.test(status) ? 'approved' : /reject|not approved/i.test(status) ? 'rejected' : 'sent';
+  const all = [
+    ...s.vehicles.filter(v => v.unit === u.unit).map(v => ({ icon: 'ti-car', title: `Vehicle registration · ${v.plate}`, sub: v.type || '', status: v.status })),
+    ...s.renovationRequests.filter(r => r.unit === u.unit).map(r => ({ icon: 'ti-hammer', title: 'Renovation request', sub: `${r.workDescription || r.work || ''}${r.startDate ? ' · ' + r.startDate : ''}`, status: r.status })),
+  ].filter(a => bucket(a.status) === segState.applications);
+  const cls = { sent: 'b-amber', approved: 'b-green', rejected: 'b-red' }[segState.applications];
+  document.getElementById('applications-list').innerHTML = `<div class="card">${all.length ? all.map(a => `
+    <div class="access-item"><div class="access-icon qa-teal" style="width:38px;height:38px"><i class="ti ${a.icon}" aria-hidden="true"></i></div>
+    <div class="access-info"><div class="access-name">${a.title}</div><div class="access-sub">${a.sub}</div></div><span class="badge ${cls}">${a.status}</span></div>`).join('')
+    : emptyStateHtml('ti-forms', 'Nothing here', '')}</div>`;
+}
+function renderVoteView() {
+  const s = MX.get(), u = unitInfo(), box = document.getElementById('vote-list');
+  const meetings = (s.meetings || []).slice().sort((a, b) => b.date.localeCompare(a.date));
+  box.innerHTML = meetings.length ? meetings.map(m => {
+    const can = MXStrata.eligibleToVote(s, u.unit, m.date);
+    const open = m.status === 'Voting open';
+    const note = m.status === 'Closed' ? 'This meeting is closed.' : !open ? 'Voting has not opened yet.' : !can ? 'Your unit cannot vote at this meeting because contributions are unpaid. Pay under My account, then come back.' : `Your vote carries your unit's share value (${Number(u.shareValue) || 0}).`;
+    return `<div class="card" style="margin-bottom:12px">
+      <div style="font-size:15px;font-weight:600;color:var(--mx-white)">${m.type}</div>
+      <div style="font-size:12px;color:var(--mx-teal);margin:3px 0 4px">${m.date}${m.time ? ', ' + m.time : ''}${m.venue ? ' · ' + m.venue : ''}</div>
+      <div style="font-size:12px;color:${open && !can ? 'var(--mx-red)' : 'var(--mx-secondary)'};margin-bottom:10px">${note}</div>
+      ${(m.motions || []).map((mo, n) => {
+        const mine = (mo.votes || {})[u.unit];
+        return `<div style="border-top:1px solid var(--mx-border);padding:10px 0">
+          <div style="font-size:13px;color:var(--mx-text);margin-bottom:3px">${n + 1}. ${mo.title}</div>
+          <div style="font-size:11px;color:var(--mx-muted);margin-bottom:8px">${mo.resolutionType}</div>
+          ${open && can ? `<div style="display:flex;gap:6px">${[['for', 'For'], ['against', 'Against'], ['abstain', 'Abstain']].map(([k, label]) => `<button class="vote-btn ${mine === k ? 'chosen' : ''}" onclick="castMeetingVote('${m.id}','${mo.id}','${k}')">${label}</button>`).join('')}</div>`
+            : mine ? `<span class="badge b-teal">You voted ${mine}</span>` : ''}
+        </div>`;
+      }).join('')}
+    </div>`;
+  }).join('') : `<div class="card">${emptyStateHtml('ti-gavel', 'No meetings called yet', '')}</div>`;
+}
+function castMeetingVote(meetingId, motionId, choice) {
+  const mt = (MX.get().meetings || []).find(m => m.id === meetingId);
+  if (!mt || mt.status !== 'Voting open' || !MXStrata.eligibleToVote(MX.get(), RESIDENT_UNIT, mt.date)) { MXUtil.toast('Your unit cannot vote at this meeting right now', 'error'); return; }
+  MX.set(s => {
+    const mo = (((s.meetings || []).find(m => m.id === meetingId) || {}).motions || []).find(x => x.id === motionId);
+    if (mo) { mo.votes = mo.votes || {}; mo.votes[RESIDENT_UNIT] = choice; }
+  });
+  MXUtil.toast('Vote recorded. You can change it until the meeting closes.', 'success');
+  renderVoteView();
 }
 
 async function residentChangePassword() {

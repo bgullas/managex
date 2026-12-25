@@ -9,9 +9,11 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
 <script src="assets/boot.js"></script>
-<script src="assets/app-state.js?v=4"></script>
-<script src="assets/app-utils.js?v=4"></script>
-<script src="assets/paynow-sandbox.js?v=4"></script>
+<script src="assets/strata-core.js?v=5"></script>
+<script src="assets/app-state.js?v=5"></script>
+<script src="assets/app-utils.js?v=5"></script>
+<script src="assets/paynow-sandbox.js?v=5"></script>
+<script src="assets/strata.js?v=5"></script>
 <style>
 :root {
   --mx-black: #0D0F12;
@@ -1320,12 +1322,32 @@ select.inp { cursor: pointer; }
   </div>
 
   <!-- ════ BLUGRAPH SUPER ADMIN ════ -->
+  <!-- ════ STRATA LEDGER, ARREARS, MEETINGS, COMPLIANCE (drawn by assets/strata.js) ════ -->
+  <div class="page" id="page-ledger">
+    <div class="section-hdr"><div class="section-hdr-title">Strata ledger: contributions by share value, management and sinking funds</div></div>
+    <div id="ledger-root"></div>
+  </div>
+  <div class="page" id="page-arrears">
+    <div class="section-hdr"><div class="section-hdr-title">Arrears: who owes what, and the next step</div></div>
+    <div id="arrears-root"></div>
+  </div>
+  <div class="page" id="page-meetings">
+    <div class="section-hdr"><div class="section-hdr-title">Annual and extraordinary general meetings</div>
+      <button class="btn btn-sm btn-primary" onclick="openMeetingModal()"><i class="ti ti-plus" aria-hidden="true"></i> Call a meeting</button></div>
+    <div id="meetings-root"></div>
+  </div>
+  <div class="page" id="page-compliance">
+    <div class="section-hdr"><div class="section-hdr-title">Statutory calendar</div></div>
+    <div id="compliance-root"></div>
+  </div>
+
   <div class="page" id="page-bg-dashboard">
     <div class="section-hdr">
       <div class="section-hdr-title">Managing agent companies on the platform</div>
       <button class="btn btn-sm btn-primary" id="bg-add-ma-btn" style="display:none" onclick="openAddMaModal()"><i class="ti ti-plus" aria-hidden="true"></i> Add managing agent</button>
     </div>
     <div class="grid4" id="bg-kpis" style="margin-bottom:16px"></div>
+    <div class="card" id="bg-portfolio" style="display:none;margin-bottom:14px"></div>
     <div id="bg-ma-list"></div>
     <div class="card" id="bg-ma-detail" style="display:none;margin-top:14px"></div>
   </div>
@@ -1335,6 +1357,7 @@ select.inp { cursor: pointer; }
     <div class="section-hdr">
       <div class="section-hdr-title" id="ma-dash-title">Frontline Property Management — company settings</div>
     </div>
+    <div class="card" id="ma-portfolio" style="display:none;margin-bottom:14px"></div>
     <div class="card" style="margin-bottom:14px">
       <div class="card-title"><i class="ti ti-building" aria-hidden="true"></i> Company details</div>
       <div class="grid2">
@@ -1403,8 +1426,12 @@ const NAV = [
     {id:"minutes", icon:"ti-notebook", label:"Meeting Minutes"},
     {id:"quotations", icon:"ti-file-invoice", label:"Quotations / Tenders"},
     {id:"council", icon:"ti-users-group", label:"Council Members"},
+    {id:"meetings", icon:"ti-gavel", label:"AGM / EGM"},
+    {id:"compliance", icon:"ti-calendar-due", label:"Statutory Calendar", badgeKey:"complianceOverdue"},
   ]},
   {group:"Finance", items:[
+    {id:"ledger", icon:"ti-book-2", label:"Strata Ledger"},
+    {id:"arrears", icon:"ti-alert-triangle", label:"Arrears", badgeKey:"unitsInArrears"},
     {id:"fees", icon:"ti-receipt", label:"Management Fees"},
     {id:"payments", icon:"ti-cash", label:"Payments"},
     {id:"reports", icon:"ti-chart-pie", label:"Reports"},
@@ -1435,6 +1462,7 @@ const TITLES = {
   quotations:"Quotation / Tender Tracker", council:"Council Members Registry",
   security:"Security Dashboard", renovations:"Renovation Requests",
   feedback:"Resident Feedback",
+  ledger:"Strata Ledger", arrears:"Arrears", meetings:"AGM / EGM", compliance:"Statutory Calendar",
   "bg-dashboard":"BluGraph — Super Admin", "ma-dashboard":"MA Company Settings",
 };
 
@@ -1445,6 +1473,8 @@ function navBadgeCount(key) {
   if (key === 'parcelsPending') return s.parcels.filter(p => p.status === 'Pending collection').length;
   if (key === 'renovationsPending') return s.renovationRequests.filter(r => r.status === 'Pending review').length;
   if (key === 'feedbackOpen') return s.feedback.filter(f => f.status !== 'Resolved').length;
+  if (key === 'complianceOverdue') return (s.complianceItems || []).filter(i => MXStrata.complianceStatus(i, MX.today()) === 'Overdue').length;
+  if (key === 'unitsInArrears') return MXStrata.ageing(s, MX.today()).filter(r => r.overdue > 0).length;
   return 0;
 }
 
@@ -3316,8 +3346,12 @@ function renderPage(id) {
   if (id === 'quotations') renderQuotations();
   if (id === 'council') renderCouncil();
   if (id === 'settings') { renderSettingsPage(); renderPropertySettings(); renderSignins(); }
-  if (id === 'bg-dashboard') renderBlueGraphDashboard();
-  if (id === 'ma-dashboard') renderMaCompanyDashboard();
+  if (id === 'ledger') renderLedger();
+  if (id === 'arrears') renderArrears();
+  if (id === 'meetings') renderMeetings();
+  if (id === 'compliance') renderCompliance();
+  if (id === 'bg-dashboard') { renderBlueGraphDashboard(); renderPortfolio('bg-portfolio'); }
+  if (id === 'ma-dashboard') { renderMaCompanyDashboard(); renderPortfolio('ma-portfolio'); }
 }
 function renderAll() {
   renderNav();

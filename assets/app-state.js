@@ -9,11 +9,11 @@
   function seed() {
     return {
       units: [
-        { unit: '#02-14', owner: 'Rajesh Kumar', email: 'rajesh.k@email.com', phone: '+65 9876 5432', occType: 'Owner-occupied', residents: 4, residentsNote: 'spouse, 2 children', monthlyFee: 850, feeStatus: 'Paid' },
-        { unit: '#04-22', owner: 'Lee Hwee Leng', email: 'hwee.leng@gmail.com', phone: '+65 8234 5678', occType: 'Renting out', residents: 2, residentsNote: 'tenants', monthlyFee: 850, feeStatus: 'Partial' },
-        { unit: '#07-08', owner: 'Noor Fadhilah', email: 'noor.f@proton.me', phone: '+65 9345 6789', occType: 'Owner-occupied', residents: 5, residentsNote: 'spouse, 2 child, DW', monthlyFee: 850, feeStatus: 'Paid' },
-        { unit: '#11-03', owner: 'Chen Wei Liang', email: 'cwl@outlook.sg', phone: '+65 9555 1212', occType: 'Owner overseas', residents: 3, residentsNote: 'renting family', monthlyFee: 850, feeStatus: 'Overdue' },
-        { unit: '#12-17', owner: 'Arjun Sharma', email: 'arjun.sg@icloud.com', phone: '+65 9888 4411', occType: 'Owner-occupied', residents: 2, residentsNote: 'spouse', monthlyFee: 850, feeStatus: 'Paid' },
+        { unit: '#02-14', shareValue: 6, owner: 'Rajesh Kumar', email: 'rajesh.k@email.com', phone: '+65 9876 5432', occType: 'Owner-occupied', residents: 4, residentsNote: 'spouse, 2 children', monthlyFee: 850, feeStatus: 'Paid' },
+        { unit: '#04-22', shareValue: 5, owner: 'Lee Hwee Leng', email: 'hwee.leng@gmail.com', phone: '+65 8234 5678', occType: 'Renting out', residents: 2, residentsNote: 'tenants', monthlyFee: 850, feeStatus: 'Partial' },
+        { unit: '#07-08', shareValue: 7, owner: 'Noor Fadhilah', email: 'noor.f@proton.me', phone: '+65 9345 6789', occType: 'Owner-occupied', residents: 5, residentsNote: 'spouse, 2 child, DW', monthlyFee: 850, feeStatus: 'Paid' },
+        { unit: '#11-03', shareValue: 6, owner: 'Chen Wei Liang', email: 'cwl@outlook.sg', phone: '+65 9555 1212', occType: 'Owner overseas', residents: 3, residentsNote: 'renting family', monthlyFee: 850, feeStatus: 'Overdue' },
+        { unit: '#12-17', shareValue: 5, owner: 'Arjun Sharma', email: 'arjun.sg@icloud.com', phone: '+65 9888 4411', occType: 'Owner-occupied', residents: 2, residentsNote: 'spouse', monthlyFee: 850, feeStatus: 'Paid' },
       ],
       pendingApprovals: [
         { id: 'app1', type: 'Car registration', unit: '#08-14', detail: 'Log card uploaded', when: '2h ago' },
@@ -194,7 +194,54 @@
       ],
       renovationRequests: [],
       feedback: [],
+      /* Strata ledger. Rates are dollars per share value per month; contributions are raised quarterly. */
+      ledger: { mgmtRate: 110, sinkRate: 30, gstRegistered: true, gstRate: 9, interestRate: 10, dueDays: 30, openingMgmt: 182000, openingSink: 1240000 },
+      levyInvoices: sampleInvoices(),
+      receipts: [],
+      fundExpenses: [
+        { id: 'fx1', date: '2025-05-12', fund: 'Management', payee: 'CleanCo Pte Ltd', desc: 'Cleaning contract, May', amount: 7200 },
+        { id: 'fx2', date: '2025-06-03', fund: 'Sinking', payee: 'Otis Lift Maintenance', desc: 'Lift 3 traction machine overhaul', amount: 18500 },
+      ],
+      arrearsActions: [
+        { id: 'aa1', unit: '#11-03', date: '2025-05-20', kind: 'First reminder', amount: 3993.6 },
+      ],
+      meetings: [
+        {
+          id: 'mt1', type: 'Annual General Meeting', date: '2025-07-24', time: '7:30pm', venue: 'Function Room A', noticeSentOn: '', status: 'Planned',
+          attendance: {},
+          motions: [
+            { id: 'mo1', title: 'To adopt the audited accounts for the financial year', resolutionType: 'Ordinary resolution', votes: {} },
+            { id: 'mo2', title: 'To repaint Towers A and B at a cost of up to $180,000 from the sinking fund', resolutionType: 'Special resolution', votes: {} },
+          ],
+        },
+      ],
+      buildingProfile: { yearBuilt: 2002, over24m: true, fireSystem: true, lifts: 6, escalators: 0, pool: true, evChargers: 4 },
+      complianceItems: [
+        { id: 'cp1', name: 'Lifts 1 to 6: Permit to Operate', authority: 'BCA', months: 12, basis: 'Renewed each year after the annual inspection and test.', lastDone: '2024-06-10', nextDue: '2025-06-10', notes: '' },
+        { id: 'cp2', name: 'Annual audit of accounts', authority: 'BMSMA', months: 12, basis: 'Audited accounts are presented at the annual general meeting.', lastDone: '2024-07-10', nextDue: '2025-07-10', notes: '' },
+        { id: 'cp3', name: 'Pool water sample to an accredited lab', authority: 'NEA', months: 1, basis: 'Monthly sample; results by the 14th of the following month.', lastDone: '2025-06-14', nextDue: '2025-07-14', notes: '' },
+        { id: 'cp4', name: 'Fire Certificate renewal', authority: 'SCDF', months: 12, basis: 'Buildings over 24 m with a fire alarm, sprinkler or wet riser. Apply 2 months before expiry.', lastDone: '2024-08-10', nextDue: '2025-08-10', notes: '' },
+        { id: 'cp5', name: 'Building insurance renewal', authority: 'BMSMA', months: 12, basis: 'The management corporation must keep the building insured.', lastDone: '2024-12-31', nextDue: '2025-12-31', notes: '' },
+        { id: 'cp6', name: 'Periodic Facade Inspection', authority: 'BCA', months: 84, basis: 'Every 7 years once a building is over 20 years old.', lastDone: '', nextDue: '2026-03-31', notes: '' },
+        { id: 'cp7', name: 'Periodic Structural Inspection', authority: 'BCA', months: 120, basis: 'Every 10 years for residential buildings.', lastDone: '2022-11-30', nextDue: '2032-12-31', notes: '' },
+      ],
     };
+  }
+
+  /* Two quarters of contributions for the five sample units: most are paid, one is part
+     paid and one is well behind, so the arrears and voting screens have something to show. */
+  function sampleInvoices() {
+    const units = [['#02-14', 6], ['#04-22', 5], ['#07-08', 7], ['#11-03', 6], ['#12-17', 5]];
+    const quarters = [['Q1 2025', '2025-01-01', '2025-01-31'], ['Q2 2025', '2025-04-01', '2025-05-01']];
+    const paid = { 'Q1 2025': { '#11-03': 1500 }, 'Q2 2025': { '#04-22': 1000, '#11-03': 0 } };
+    const out = [];
+    quarters.forEach(([period, issued, due]) => units.forEach(([unit, share]) => {
+      const mgmt = 110 * share * 3, sink = 30 * share * 3, gst = Math.round((mgmt + sink) * 9) / 100;
+      const total = Math.round((mgmt + sink + gst) * 100) / 100;
+      const p = paid[period][unit];
+      out.push({ id: `lv-${period.replace(' ', '')}-${unit.replace(/[^0-9]/g, '')}`, no: `LV-${period.replace(' ', '-')}-${unit.replace(/[^0-9]/g, '')}`, unit, period, issued, due, mgmt, sink, gst, interest: 0, paid: p === undefined ? total : p });
+    }));
+    return out;
   }
 
   /* Set by the server's /assets/boot.js when this page is served by the ManAgeX server and

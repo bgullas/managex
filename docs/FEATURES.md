@@ -6,6 +6,57 @@ Live demo: **https://bgullas.github.io/managex/** (MA portal) and **https://bgul
 
 ---
 
+## 0. Two ways the app runs
+
+| | Static demo (GitHub Pages) | ManAgeX server (`server/app.js`) |
+|---|---|---|
+| Data | Each browser's own storage | PostgreSQL, one versioned document per property, shared by everyone signed in to it |
+| Sign-in | None; a free "Viewing as" switch | Real accounts, created level by level (see the access map below). New sign-ins get a one-time password |
+| Who sees what | Everything | Decided on the server (`filterStateFor` and `mergeStateFrom`) |
+| Dates | Fixed at 24 Jun 2025 | Today (Singapore) |
+| PayNow sandbox | Netlify functions | Same server, behind the sign-in; a paid sandbox payment is written to the property's records by the server |
+
+The same HTML files serve both. `assets/boot.js` is an empty stub on the static demo; the server answers that address with the signed-in person's data, and `assets/app-state.js` switches to server mode when it is present. Run locally with `node server/dev.js`. `npm test` runs the end-to-end server check and `node server/test-strata.js` checks the strata sums against hand-worked figures.
+
+Known limits of the server version: a save sends the whole property document, so two people changing the same property within seconds can get a "please do it again" message; uploaded files still sit inside that document; menu groups switched off by BluGraph are hidden in the menu, not blocked on the server.
+
+### Access map: who can do what
+
+| | BluGraph (super admin) | Managing agent admin | Property manager | Security | Resident (phone app) |
+|---|---|---|---|---|---|
+| **Created by** | First start of the server | BluGraph | Managing agent admin | Property manager | Property manager |
+| **Scope** | Whole platform | One managing agent company and all its properties | One property | One property | One unit |
+| Add or suspend managing agents; switch menu groups on or off per agent | Yes | – | – | – | – |
+| Company name, contact, logo | – | Yes | – | – | – |
+| Add properties; create property managers | – | Yes | – | – | – |
+| Portfolio view (past-due contributions, defects, approvals, statutory duties, contracts, per property) | All agents | Own properties | – | – | – |
+| Open a property's office screens | – | Any of own | Own | Limited (below) | – |
+| Units, owners, tenants, vehicles, approvals | – | Yes | Yes | Read units and vehicles | Own unit only |
+| Visitors, access log, parcels | – | Yes | Yes | Read and record | Own guests and parcels |
+| Facilities and bookings | – | Yes | Yes | Read | Book for own unit; other units' bookings show as taken |
+| Defects, renovation requests, feedback | – | Yes | Decide | Sees approved works | Submit and follow own; cannot approve |
+| Strata ledger: rates, share values, raise contributions, receipts, fund spending | – | Yes | Yes | – | Own invoices and receipts |
+| Arrears: reminders, letter of demand, charge interest | – | Yes | Yes | – | – |
+| AGM / EGM: call, motions, notice, attendance, paper votes, close | – | Yes | Yes | – | See meetings; vote for own unit while voting is open and contributions are paid |
+| Statutory calendar and building profile | – | Yes | Yes | – | – |
+| Vendors, contracts, quotations, council, minutes, documents, announcements | – | Yes | Yes | Announcements | Announcements and documents |
+| PayNow sandbox | – | Raise a QR for any unit | Raise a QR for any unit | – | Pay own unit only |
+| Create sign-ins | Managing agent admins | Property managers (and below, in own properties) | Residents and security | – | – |
+| Give a new password or switch off a sign-in | Anyone below | Anyone in own properties | Own residents and security | – | – |
+
+## 0b. Strata ledger, arrears, meetings and statutory calendar
+
+The sums and rules are in `assets/strata-core.js`, shared by the portal, the resident app and the server. Screens are in `assets/strata.js`.
+
+- **Strata ledger** (Finance → Strata Ledger): each unit has a share value. A quarter's contribution is share value × monthly rate × 3 for the management fund and for the sinking fund, plus GST if the corporation is registered. "Raise contributions" invoices every unit once per quarter. A payment goes against the oldest unpaid invoice first; overpayment is kept as credit. Fund balances are the opening balance, plus each receipt split in the proportion it was invoiced, less what was paid out. GST collected sits outside both funds. Invoices print.
+- **Arrears** (Finance → Arrears): unpaid contributions by age (1 to 30, 31 to 60, 61 to 90, over 90 days), simple interest accrued, and the next step for each unit (first reminder, second reminder, letter of demand), each printed and logged.
+- **AGM / EGM** (Governance → AGM / EGM): notice deadline (14 days, or 21 with a special resolution), printable notice with proxy form and voter list, attendance in person or by proxy with the proxy limit (2% of lots or 2), quorum at 30% of share value, and each motion counted by share value (ordinary: more for than against; special: at least 75% of votes cast). A unit with contributions unpaid 3 days before the meeting is left out automatically. Residents vote from the phone. Closing an AGM resets the 15-month AGM countdown.
+- **Statutory calendar** (Governance → Statutory Calendar): recurring duties with last-done and next-due dates and overdue / due-soon status. "Suggest duties" builds a starting list from the building profile (height, age, lifts, pool, fire system, EV chargers). Marking one done moves its next date on by its cycle. The suggested cycles are a starting point to confirm with each authority.
+- **Portfolio at a glance** (managing agent and BluGraph dashboards, server only): one row per property from `GET /api/portfolio`.
+- **Resident app additions**: notice board (announcements and documents), my applications (sent / approved / not approved), meetings and voting, and "My account" with contribution invoices; Pay now collects the unpaid balance.
+
+These are working aids built from BCA's strata management guides. The proxy form and notice are drafts to check against the prescribed forms, and the rules should be confirmed against the Act before relying on them for a real meeting.
+
 ## 1. Platform hierarchy (BluGraph → MA company → Property)
 
 Simulated entirely client-side in `assets/app-state.js` (`platform` object) — **no real authentication or data isolation between browsers**, by deliberate agreement, since this stays a static GitHub Pages demo. A role switcher in the sidebar (`#role-switcher`, calls `switchRole()`) flips between three shells:
