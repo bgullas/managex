@@ -61,10 +61,10 @@ async function save(c, mutate) {
     assert.strictEqual((await anon('GET', '/assets/boot.js')).text.trim(), 'window.__MX_BOOT__ = null;');
     assert.strictEqual((await anon('GET', '/server/app.js')).status, 404);
     assert.strictEqual((await anon('GET', '/assets/../server/app.js')).status, 404);
-    assert.strictEqual((await anon('POST', '/api/login', { username: 'bluegraph', password: 'wrong' })).status, 401);
+    assert.strictEqual((await anon('POST', '/api/login', { username: 'blugraph', password: 'wrong' })).status, 401);
 
     // Super admin: first sign-in forces a new password, then creates a managing agent.
-    const sa = await signIn('bluegraph', 'first-admin-password', 'super-admin-pass-1');
+    const sa = await signIn('blugraph', 'first-admin-password', 'super-admin-pass-1');
     let b = await state(sa);
     assert.strictEqual(b.user.role, 'super_admin');
     assert.strictEqual(b.state.platform.maCompanies.length, 1);

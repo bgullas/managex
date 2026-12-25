@@ -1,5 +1,5 @@
 /* Local run: a throwaway PostgreSQL in .devdb plus the server on http://localhost:8790.
-   First sign-in: bluegraph / local-admin-password (local only). Run with: node server/dev.js */
+   First sign-in: blugraph / local-admin-password (local only). Run with: node server/dev.js */
 const path = require('path');
 const fs = require('fs');
 const EmbeddedPostgres = require('embedded-postgres').default || require('embedded-postgres');

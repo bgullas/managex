@@ -95,9 +95,12 @@ async function migrate() {
     const pw = process.env.MX_ADMIN_PASSWORD;
     if (!pw) throw new Error('No super admin exists and MX_ADMIN_PASSWORD is not set');
     await q(`INSERT INTO users (username, username_lc, display_name, role, pw_hash, must_change) VALUES ($1,$2,$3,'super_admin',$4,true)`,
-      ['bluegraph', 'bluegraph', 'BluGraph', await hashPassword(pw)]);
-    console.log('Created the first super admin "bluegraph" (password must be changed at first sign-in).');
+      ['blugraph', 'blugraph', 'BluGraph', await hashPassword(pw)]);
+    console.log('Created the first super admin "blugraph" (password must be changed at first sign-in).');
   }
+  // An early build spelt the first sign-in name "bluegraph".
+  await q(`UPDATE users SET username = 'blugraph', username_lc = 'blugraph' WHERE username_lc = 'bluegraph' AND role = 'super_admin'
+           AND NOT EXISTS (SELECT 1 FROM users WHERE username_lc = 'blugraph')`);
   const mas = await q(`SELECT 1 FROM ma_companies LIMIT 1`);
   if (!mas.rowCount) {
     await q(`INSERT INTO ma_companies (id, name, contact_email) VALUES ('ma-demo','Frontline Property Management (sample)','admin@frontline-pm.sg')`);
