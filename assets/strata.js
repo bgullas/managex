@@ -83,7 +83,7 @@
         </div>
         <div class="card">
           <div class="card-title" style="justify-content:space-between"><span><i class="ti ti-arrow-up-right"></i> Paid out of the funds</span><button class="btn btn-sm" onclick="openFundExpenseModal()"><i class="ti ti-plus"></i> Add</button></div>
-          ${(s.fundExpenses || []).slice().sort((a, b) => b.date.localeCompare(a.date)).map(e => `<div class="stat-row"><div><div style="font-weight:500">${e.payee} · ${money(e.amount)}</div><div style="font-size:11px;color:var(--mx-muted)">${e.date} · ${e.desc}</div></div><span class="badge ${e.fund === 'Sinking' ? 'b-purple' : 'b-blue'}">${e.fund} fund</span></div>`).join('') || emptyState('ti-arrow-up-right', 'Nothing recorded yet', '')}
+          ${(s.fundExpenses || []).slice().sort((a, b) => b.date.localeCompare(a.date)).map(e => `<div class="stat-row"><div><div style="font-weight:500">${e.payee} · ${money(e.amount)}</div><div style="font-size:11px;color:var(--mx-muted)">${e.date} · ${e.category ? e.category + ' · ' : ''}${e.desc}</div></div><span class="badge ${e.fund === 'Sinking' ? 'b-purple' : 'b-blue'}">${e.fund} fund</span></div>`).join('') || emptyState('ti-arrow-up-right', 'Nothing recorded yet', '')}
         </div>
       </div>`;
   }
@@ -127,6 +127,7 @@
   function openFundExpenseModal() {
     openModal('Record a payment out of a fund', `
       <div class="form-row"><label class="form-label">Fund</label><select class="inp" id="fx-fund"><option>Management</option><option>Sinking</option></select></div>
+      <div class="form-row"><label class="form-label">Budget category</label><input class="inp" id="fx-cat" list="fx-cats" placeholder="e.g. Cleaning"><datalist id="fx-cats">${(global.budgetCategories ? global.budgetCategories() : []).map(c => `<option value="${c}">`).join('')}</datalist></div>
       <div class="form-row"><label class="form-label">Paid to</label><input class="inp" id="fx-payee" placeholder="e.g. CleanCo Pte Ltd"></div>
       <div class="form-row"><label class="form-label">What for</label><input class="inp" id="fx-desc" placeholder="e.g. Cleaning contract, June"></div>
       <div class="grid2">
@@ -137,7 +138,7 @@
   }
   function submitFundExpense() {
     if (!$('fx-payee').value.trim() || !(num('fx-amount') > 0)) return err('Enter who was paid and the amount');
-    MX.set(s => { s.fundExpenses = s.fundExpenses || []; s.fundExpenses.push({ id: MX.uid('fx'), date: $('fx-date').value || today(), fund: $('fx-fund').value, payee: $('fx-payee').value.trim(), desc: $('fx-desc').value.trim(), amount: num('fx-amount') }); });
+    MX.set(s => { s.fundExpenses = s.fundExpenses || []; s.fundExpenses.push({ id: MX.uid('fx'), date: $('fx-date').value || today(), fund: $('fx-fund').value, category: $('fx-cat').value.trim(), payee: $('fx-payee').value.trim(), desc: $('fx-desc').value.trim(), amount: num('fx-amount') }); });
     closeModal(); ok('Recorded'); renderLedger();
   }
   function printLevyInvoice(id) {

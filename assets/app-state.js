@@ -194,6 +194,18 @@
       ],
       renovationRequests: [],
       feedback: [],
+      /* The year's budget, by fund and category. fyStart is the first day of the financial year. */
+      budgets: [
+        { id: 'bg1', fyStart: '2025-01-01', lines: [
+          { id: 'bl1', fund: 'Management', category: 'Cleaning', amount: 86400 }, { id: 'bl2', fund: 'Management', category: 'Security', amount: 144000 },
+          { id: 'bl3', fund: 'Management', category: 'Lift maintenance', amount: 24000 }, { id: 'bl4', fund: 'Management', category: 'Landscaping', amount: 18000 },
+          { id: 'bl5', fund: 'Management', category: 'Utilities', amount: 60000 }, { id: 'bl6', fund: 'Management', category: 'Insurance', amount: 16000 },
+          { id: 'bl7', fund: 'Management', category: 'Managing agent fee', amount: 72000 }, { id: 'bl8', fund: 'Management', category: 'General repairs', amount: 25000 },
+          { id: 'bl9', fund: 'Sinking', category: 'Repainting', amount: 180000 }, { id: 'bl10', fund: 'Sinking', category: 'Lift replacement', amount: 15000 },
+        ] },
+      ],
+      /* How the management corporation appears on InvoiceNow files. */
+      einvoice: { legalName: 'The Management Corporation Strata Title Plan No. 2890', uen: 'T02MC2890K', gstRegNo: 'M90367890K', street: '21 Bishan Street 15', postal: '579801', peppolId: '' },
       /* Money seen on the bank statement and which unit it was matched to. */
       bankLines: [],
       /* Refundable deposits. depositRules says which bookings and works carry one. */
@@ -233,8 +245,8 @@
       levyInvoices: sampleInvoices(),
       receipts: [],
       fundExpenses: [
-        { id: 'fx1', date: '2025-05-12', fund: 'Management', payee: 'CleanCo Pte Ltd', desc: 'Cleaning contract, May', amount: 7200 },
-        { id: 'fx2', date: '2025-06-03', fund: 'Sinking', payee: 'Otis Lift Maintenance', desc: 'Lift 3 traction machine overhaul', amount: 18500 },
+        { id: 'fx1', date: '2025-05-12', fund: 'Management', category: 'Cleaning', payee: 'CleanCo Pte Ltd', desc: 'Cleaning contract, May', amount: 7200 },
+        { id: 'fx2', date: '2025-06-03', fund: 'Sinking', category: 'Lift replacement', payee: 'Otis Lift Maintenance', desc: 'Lift 3 traction machine overhaul', amount: 18500 },
       ],
       arrearsActions: [
         { id: 'aa1', unit: '#11-03', date: '2025-05-20', kind: 'First reminder', amount: 3993.6 },

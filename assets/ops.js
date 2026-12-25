@@ -301,6 +301,99 @@
     if (!on) input.value = '';
   }
 
+  /* ───────────── Facilities: add, edit, close for maintenance ───────────── */
+  function renderFacilityRegistry() {
+    const tbody = $('facility-registry-tbody'); if (!tbody) return;
+    const s = state();
+    tbody.innerHTML = s.facilities.map((f, i) => {
+      const shut = X.facilityClosure(f, today()), coming = X.upcomingClosures(f, today()).filter(c => c.from > today());
+      const badge = f.status === 'Closed' ? '<span class="badge b-gray">Not in use</span>' : shut ? `<span class="badge b-amber">Under maintenance${shut.to ? ' until ' + shut.to : ''}</span>` : '<span class="badge b-green">Active</span>';
+      return `<tr><td style="font-weight:500">${f.name}</td><td>${f.category || ''}</td><td>${f.capacity || ''}</td><td>${f.rules || ''}</td><td>${f.maxPerUnit > 0 ? f.maxPerUnit + ' bookings' : '—'}</td>
+        <td>${badge}${shut && shut.reason && f.status !== 'Closed' ? `<div style="font-size:11px;color:var(--mx-muted);margin-top:3px">${shut.reason}</div>` : ''}${coming.map(c => `<div style="font-size:11px;color:var(--mx-muted);margin-top:3px">Closing ${c.from}${c.to ? ' to ' + c.to : ''}: ${c.reason} <a href="#" onclick="cancelClosure(${i},'${c.id}');return false" style="color:var(--mx-teal)">cancel</a></div>`).join('')}</td>
+        <td style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-sm" onclick="openFacilityModal(${i})">Edit</button>
+        ${shut && f.status !== 'Closed' ? `<button class="btn btn-sm btn-success" onclick="reopenFacility(${i})">Reopen</button>` : ''}
+        ${f.status !== 'Closed' ? `<button class="btn btn-sm" onclick="openClosureModal(${i})"><i class="ti ti-tool"></i> Close for maintenance</button>` : ''}</td></tr>`;
+    }).join('') || `<tr><td colspan="7">${emptyState('ti-building-community', 'No facilities yet', 'Add the first one so residents can book it.')}</td></tr>`;
+  }
+  function openFacilityModal(i) {
+    const f = i === undefined ? { name: '', category: 'Sports', capacity: '', rules: '', maxPerUnit: 0, status: 'Active' } : state().facilities[i];
+    const cats = ['Sports', 'Leisure', 'Entertainment', 'Event', 'Outdoor', 'Fitness'];
+    openModal(i === undefined ? 'Add a facility' : 'Edit facility', `
+      <div class="form-row"><label class="form-label">Name</label><input class="inp" id="fa-name" value="${f.name}" placeholder="e.g. Function Room B"></div>
+      <div class="grid2"><div class="form-row"><label class="form-label">Category</label><select class="inp" id="fa-cat">${cats.map(c => `<option ${c === f.category ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
+      <div class="form-row"><label class="form-label">Capacity</label><input class="inp" id="fa-cap" value="${f.capacity || ''}" placeholder="e.g. 40 pax"></div></div>
+      <div class="form-row"><label class="form-label">Booking rules shown to residents</label><input class="inp" id="fa-rules" value="${f.rules || ''}" placeholder="e.g. 2h slots · 9am–10pm"></div>
+      <div class="grid2"><div class="form-row"><label class="form-label">Most bookings per unit a month (0 = no limit)</label><input class="inp" id="fa-max" type="number" min="0" value="${f.maxPerUnit || 0}"></div>
+      <div class="form-row"><label class="form-label">In use?</label><select class="inp" id="fa-status"><option value="Active" ${f.status !== 'Closed' ? 'selected' : ''}>Yes</option><option value="Closed" ${f.status === 'Closed' ? 'selected' : ''}>No, taken out of use</option></select></div></div>
+      <button class="btn btn-primary" style="width:100%;justify-content:center" onclick="submitFacility(${i === undefined ? -1 : i})">Save</button>`);
+  }
+  function submitFacility(i) {
+    const name = $('fa-name').value.trim(); if (!name) return err('Enter the facility name');
+    if (state().facilities.some((f, n) => n !== i && f.name.toLowerCase() === name.toLowerCase())) return err('Another facility already has that name');
+    MX.set(s => {
+      const v = { name, category: $('fa-cat').value, capacity: $('fa-cap').value.trim(), rules: $('fa-rules').value.trim(), maxPerUnit: Math.max(0, Math.round(num('fa-max'))) };
+      if (i < 0) { s.facilities.push({ ...v, status: $('fa-status').value, closures: [] }); return; }
+      const f = s.facilities[i], old = f.name;
+      Object.assign(f, v);
+      if ($('fa-status').value === 'Closed') f.status = 'Closed'; else if (f.status === 'Closed') f.status = 'Active';
+      if (old !== name) { // keep bookings and the deposit amount attached to the renamed facility
+        s.bookings.forEach(b => { if (b.facility === old) b.facility = name; });
+        const rules = (s.depositRules || {}).facilities; if (rules && old in rules) { rules[name] = rules[old]; delete rules[old]; }
+      }
+    });
+    closeModal(); ok('Facility saved'); renderFacilityRegistry(); if (global.renderFacilityCalendar) global.renderFacilityCalendar();
+  }
+  function affectedBookings(f, from, to) {
+    return state().bookings.filter(b => X.facilityFor(state(), b.facility) === f && b.date >= from && (!to || b.date <= to));
+  }
+  function openClosureModal(i) {
+    const f = state().facilities[i];
+    openModal(`Close ${f.name} for maintenance`, `
+      <div class="grid2"><div class="form-row"><label class="form-label">From</label><input class="inp" id="cl-from" type="date" value="${today()}" onchange="closureImpact(${i})"></div>
+      <div class="form-row"><label class="form-label">Until (leave empty to keep it shut until reopened)</label><input class="inp" id="cl-to" type="date" onchange="closureImpact(${i})"></div></div>
+      <div class="form-row"><label class="form-label">Reason shown to residents</label><input class="inp" id="cl-reason" placeholder="e.g. Court resurfacing"></div>
+      <div id="cl-impact" style="font-size:12px;color:var(--mx-amber);margin-bottom:8px"></div>
+      <div style="display:grid;gap:7px;font-size:12.5px;margin-bottom:12px">
+        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="cl-cancel" checked> Cancel residents' bookings that fall inside the closure</label>
+        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="cl-notice" checked> Post a notice to residents</label>
+        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="cl-ticket"> Raise a work order for the job</label>
+        <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="cl-repeat"> Add it to Planned Maintenance, repeating every <input class="inp" id="cl-months" type="number" min="1" value="12" style="width:64px;padding:4px 6px"> months</label>
+      </div>
+      <button class="btn btn-primary" style="width:100%;justify-content:center" onclick="submitClosure(${i})">Close the facility</button>`);
+    closureImpact(i);
+  }
+  function closureImpact(i) {
+    const n = affectedBookings(state().facilities[i], $('cl-from').value || today(), $('cl-to').value).length;
+    $('cl-impact').textContent = n ? `${n} booking${n === 1 ? '' : 's'} fall${n === 1 ? 's' : ''} inside this closure.` : '';
+  }
+  function submitClosure(i) {
+    const from = $('cl-from').value || today(), to = $('cl-to').value, reason = $('cl-reason').value.trim() || 'Maintenance';
+    if (to && to < from) return err('The end date is before the start date');
+    const f0 = state().facilities[i], hit = affectedBookings(f0, from, to);
+    const opts = { cancel: $('cl-cancel').checked, notice: $('cl-notice').checked, ticket: $('cl-ticket').checked, repeat: $('cl-repeat').checked, months: Math.max(1, num('cl-months')) };
+    MX.set(s => {
+      const f = s.facilities[i];
+      f.closures = f.closures || []; f.closures.push({ id: MX.uid('cl'), from, to, reason });
+      if (opts.cancel) { const ids = new Set(hit.map(b => b.id)); s.bookings = s.bookings.filter(b => !ids.has(b.id)); }
+      if (opts.notice) s.announcements.unshift({ id: MX.uid('an'), title: `${f.name} closed for maintenance`, body: `${f.name} will be closed from ${from}${to ? ' to ' + to : ' until further notice'} for ${reason.toLowerCase()}.${opts.cancel && hit.length ? ' Bookings in this period have been cancelled.' : ''}`, priority: 'High', audience: 'All', posted: new Date(today() + 'T00:00:00Z').toLocaleDateString('en-SG', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) });
+      if (opts.ticket) s.maintenanceTickets.unshift({ id: MX.uid('mt'), unit: 'Common area', category: 'Facility maintenance', desc: `${f.name}: ${reason}`, priority: 'Medium', status: 'Open', vendor: '', raised: 'just now', createdAt: new Date().toISOString(), photo: null });
+      if (opts.repeat) { s.pmSchedules = s.pmSchedules || []; s.pmSchedules.push({ id: MX.uid('pm'), asset: f.name, task: reason, vendor: '', months: opts.months, lastDone: '', nextDue: from }); }
+    });
+    closeModal(); ok(`${f0.name} will be closed${opts.cancel && hit.length ? `; ${hit.length} booking${hit.length === 1 ? '' : 's'} cancelled` : ''}`);
+    renderFacilityRegistry(); if (global.renderFacilityCalendar) global.renderFacilityCalendar(); if (global.renderNav) global.renderNav();
+  }
+  function reopenFacility(i) {
+    const yesterday = X.addDays(today(), -1);
+    MX.set(s => {
+      const f = s.facilities[i];
+      if (f.status === 'Maintenance') f.status = 'Active';
+      // End any closure that covers today; one that started today is dropped altogether.
+      f.closures = (f.closures || []).filter(c => !(c.from >= today() && X.facilityClosure({ closures: [c] }, today()))).map(c => X.facilityClosure({ closures: [c] }, today()) ? { ...c, to: yesterday } : c);
+    });
+    ok(`${state().facilities[i].name} is open again`); renderFacilityRegistry();
+  }
+  function cancelClosure(i, id) { MX.set(s => { s.facilities[i].closures = s.facilities[i].closures.filter(c => c.id !== id); }); renderFacilityRegistry(); }
+
   /* ───────────── Planned maintenance and response-time targets ───────────── */
   const PM_BADGE = { 'Overdue': 'b-red', 'Due soon': 'b-amber', 'On track': 'b-green', 'No date': 'b-gray' };
   function renderPlanned() {
@@ -366,5 +459,6 @@
     renderSecurityOps, openIncidentModal, submitIncident, closeIncident, printIncident, startRound, checkPoint, finishRound, addPatrolPoint, removePatrolPoint,
     renderPrivacy, savePrivacy, applyIdPolicy,
     renderPlanned, saveSla, markPmDone, raisePmTicket, openPmModal, submitPm, deletePm,
+    renderFacilityRegistry, openFacilityModal, submitFacility, openClosureModal, closureImpact, submitClosure, reopenFacility, cancelClosure,
   });
 })(window);

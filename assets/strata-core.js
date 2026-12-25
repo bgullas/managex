@@ -219,6 +219,196 @@
     item.nextDue = addMonths(doneIso, Number(item.months) || 12);
   }
 
+  /* ── financial year, budget, audit pack ── */
+  /* The financial year a date falls in, given the month it starts (1 = January). */
+  function fyOf(iso, startMonth) {
+    const sm = Math.min(12, Math.max(1, Number(startMonth) || 1));
+    let y = Number(String(iso).slice(0, 4));
+    if (Number(String(iso).slice(5, 7)) < sm) y--;
+    const start = `${y}-${String(sm).padStart(2, '0')}-01`;
+    const end = addDays(addMonths(start, 12), -1);
+    return { start, end, label: sm === 1 ? `FY ${y}` : `FY ${y}/${String(y + 1).slice(2)}` };
+  }
+  const inRange = (iso, a, b) => !!iso && dateNum(iso) >= dateNum(a) && dateNum(iso) <= dateNum(b);
+
+  /* How much of an invoice had been paid by a given day. Payments are dated by their
+     receipts; any amount marked paid with no receipt behind it counts from the issue date. */
+  function paidAsAt(s, inv, asAtIso) {
+    let dated = 0, all = 0;
+    for (const r of s.receipts || []) for (const a of r.applied || []) {
+      if (a.invoiceId !== inv.id) continue;
+      all += cents(a.amount);
+      if (dateNum(r.date) <= dateNum(asAtIso)) dated += cents(a.amount);
+    }
+    const undated = Math.max(0, cents(inv.paid) - all);
+    return dated + (dateNum(inv.issued) <= dateNum(asAtIso) ? undated : 0);
+  }
+  /* Fund balances as they stood at the end of a given day. */
+  function fundBalancesAsAt(s, asAtIso) {
+    const L = ledgerOf(s);
+    let mgmt = cents(L.openingMgmt), sink = cents(L.openingSink), gst = 0;
+    for (const inv of invoices(s)) {
+      const paid = paidAsAt(s, inv, asAtIso), total = cents(invoiceTotal(inv));
+      if (paid <= 0 || total <= 0) continue;
+      const m = Math.round(paid * cents(inv.mgmt) / total), k = Math.round(paid * cents(inv.sink) / total), g = Math.round(paid * cents(inv.gst) / total);
+      mgmt += m + (paid - m - k - g); sink += k; gst += g;
+    }
+    for (const e of s.fundExpenses || []) {
+      if (dateNum(e.date) > dateNum(asAtIso)) continue;
+      if (e.fund === 'Sinking') sink -= cents(e.amount); else mgmt -= cents(e.amount);
+    }
+    return { mgmt: dollars(mgmt), sink: dollars(sink), gstCollected: dollars(gst) };
+  }
+
+  const budgetFor = (s, fy) => (s.budgets || []).find(b => b.fyStart === fy.start) || null;
+  /* Budget against what has actually been paid out in the year, line by line. Spending in
+     a category the budget does not name is shown on its own so that it is not lost. */
+  function budgetReport(s, fy) {
+    const budget = budgetFor(s, fy), spend = (s.fundExpenses || []).filter(e => inRange(e.date, fy.start, fy.end));
+    const key = (fund, cat) => `${fund === 'Sinking' ? 'Sinking' : 'Management'}|${String(cat || '').trim().toLowerCase()}`;
+    const actual = new Map();
+    for (const e of spend) actual.set(key(e.fund, e.category), (actual.get(key(e.fund, e.category)) || 0) + cents(e.amount));
+    const lines = ((budget && budget.lines) || []).map(l => {
+      const a = actual.get(key(l.fund, l.category)) || 0; actual.delete(key(l.fund, l.category));
+      return { id: l.id, fund: l.fund, category: l.category, budget: dollars(cents(l.amount)), actual: dollars(a), left: dollars(cents(l.amount) - a), pct: cents(l.amount) ? Math.round(a / cents(l.amount) * 1000) / 10 : 0, over: a > cents(l.amount) };
+    });
+    const unbudgeted = [...actual.entries()].map(([k, a]) => ({ fund: k.split('|')[0], category: k.split('|')[1] || 'no category', actual: dollars(a) }));
+    const sum = (fund, f) => dollars(lines.filter(l => l.fund === fund).reduce((x, l) => x + cents(l[f]), 0) + (f === 'actual' ? unbudgeted.filter(u => u.fund === fund).reduce((x, u) => x + cents(u.actual), 0) : 0));
+    const share = totalShare(s);
+    const rate = (fund) => share ? dollars(Math.round(cents(sum(fund, 'budget')) / share / 12)) : 0;
+    return { fy, hasBudget: !!budget, lines, unbudgeted,
+      totals: { Management: { budget: sum('Management', 'budget'), actual: sum('Management', 'actual') }, Sinking: { budget: sum('Sinking', 'budget'), actual: sum('Sinking', 'actual') } },
+      // The monthly rate per share value that would raise exactly the budgeted amount.
+      suggestedRates: { mgmt: rate('Management'), sink: rate('Sinking') } };
+  }
+
+  /* The year's figures in the shape an auditor and the general meeting ask for. Money
+     received and paid out is on a cash basis; contributions are also shown as invoiced,
+     with what remained unpaid at the year end. */
+  function auditPack(s, fy) {
+    const dayBefore = addDays(fy.start, -1);
+    const open = fundBalancesAsAt(s, dayBefore), close = fundBalancesAsAt(s, fy.end);
+    const yearInv = invoices(s).filter(i => inRange(i.issued, fy.start, fy.end));
+    const exp = (s.fundExpenses || []).filter(e => inRange(e.date, fy.start, fy.end)).sort((a, b) => a.date.localeCompare(b.date));
+    const spent = (fund) => exp.filter(e => (e.fund === 'Sinking') === (fund === 'Sinking')).reduce((a, e) => a + cents(e.amount), 0);
+    const byCat = (fund) => { const m = new Map(); exp.filter(e => (e.fund === 'Sinking') === (fund === 'Sinking')).forEach(e => m.set(e.category || 'No category', (m.get(e.category || 'No category') || 0) + cents(e.amount))); return [...m.entries()].map(([category, a]) => ({ category, amount: dollars(a) })).sort((a, b) => b.amount - a.amount); };
+    const fund = (name, o, c, invField) => ({ opening: o, invoiced: dollars(yearInv.reduce((a, i) => a + cents(i[invField]), 0)), received: dollars(cents(c) - cents(o) + spent(name)), paidOut: dollars(spent(name)), byCategory: byCat(name), closing: c });
+    const receivables = [];
+    for (const u of s.units || []) {
+      const owed = invoices(s).filter(i => i.unit === u.unit && dateNum(i.issued) <= dateNum(fy.end)).reduce((a, i) => a + cents(invoiceTotal(i)) - paidAsAt(s, i, fy.end), 0);
+      if (owed > 0) receivables.push({ unit: u.unit, owner: u.owner, amount: dollars(owed) });
+    }
+    const deposits = (s.deposits || []).filter(d => d.takenOn && dateNum(d.takenOn) <= dateNum(fy.end) && !(d.settledOn && dateNum(d.settledOn) <= dateNum(fy.end)));
+    return {
+      fy, management: fund('Management', open.mgmt, close.mgmt, 'mgmt'), sinking: fund('Sinking', open.sink, close.sink, 'sink'),
+      gst: { invoiced: dollars(yearInv.reduce((a, i) => a + cents(i.gst), 0)), collected: dollars(cents(close.gstCollected) - cents(open.gstCollected)) },
+      interestCharged: dollars(yearInv.reduce((a, i) => a + cents(i.interest), 0)),
+      receivables, receivablesTotal: dollars(receivables.reduce((a, r) => a + cents(r.amount), 0)),
+      deposits: deposits.map(d => ({ unit: d.unit, kind: d.kind, desc: d.desc || '', amount: d.amount, takenOn: d.takenOn })), depositsTotal: dollars(deposits.reduce((a, d) => a + cents(d.amount), 0)),
+      receipts: (s.receipts || []).filter(r => inRange(r.date, fy.start, fy.end)).sort((a, b) => a.date.localeCompare(b.date)),
+      expenses: exp,
+      unmatchedBank: (s.bankLines || []).filter(l => l.status === 'Unmatched' && inRange(l.date, fy.start, fy.end)),
+    };
+  }
+
+  /* ── InvoiceNow (Peppol PINT SG) ── */
+  const xml = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const amt = (n) => (Math.round((Number(n) || 0) * 100) / 100).toFixed(2);
+  /* A contribution invoice as a Peppol PINT SG billing document (UBL 2.1), the format the
+     InvoiceNow network carries. Only the two contributions and their GST go in; late
+     interest is left out. The file still has to be sent through an accredited access
+     point, which validates it against the current PINT SG rules. */
+  function buildPintInvoice(s, inv, supplier, buyer) {
+    const L = ledgerOf(s), gst = !!L.gstRegistered, code = gst ? 'SR' : 'NG', pct = gst ? Number(L.gstRate) || 0 : 0;
+    const net = dollars(cents(inv.mgmt) + cents(inv.sink)), tax = gst ? dollars(cents(inv.gst)) : 0, gross = dollars(cents(net) + cents(tax));
+    const endpoint = (id) => id ? `<cbc:EndpointID schemeID="0195">${xml(String(id).replace(/^0195:/, ''))}</cbc:EndpointID>` : '';
+    const line = (n, name, value) => `
+  <cac:InvoiceLine>
+    <cbc:ID>${n}</cbc:ID>
+    <cbc:InvoicedQuantity unitCode="C62">1</cbc:InvoicedQuantity>
+    <cbc:LineExtensionAmount currencyID="SGD">${amt(value)}</cbc:LineExtensionAmount>
+    <cac:Item>
+      <cbc:Name>${xml(name)}</cbc:Name>
+      <cac:ClassifiedTaxCategory><cbc:ID>${code}</cbc:ID><cbc:Percent>${pct}</cbc:Percent><cac:TaxScheme><cbc:ID>GST</cbc:ID></cac:TaxScheme></cac:ClassifiedTaxCategory>
+    </cac:Item>
+    <cac:Price><cbc:PriceAmount currencyID="SGD">${amt(value)}</cbc:PriceAmount></cac:Price>
+  </cac:InvoiceLine>`;
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">
+  <cbc:CustomizationID>urn:peppol:pint:billing-1@sg-1</cbc:CustomizationID>
+  <cbc:ProfileID>urn:peppol:bis:billing</cbc:ProfileID>
+  <cbc:ID>${xml(inv.no)}</cbc:ID>
+  <cbc:IssueDate>${xml(inv.issued)}</cbc:IssueDate>
+  <cbc:DueDate>${xml(inv.due)}</cbc:DueDate>
+  <cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode>
+  <cbc:Note>${xml(`Contributions for ${inv.period}, unit ${inv.unit}`)}</cbc:Note>
+  <cbc:DocumentCurrencyCode>SGD</cbc:DocumentCurrencyCode>
+  <cac:AccountingSupplierParty>
+    <cac:Party>
+      ${endpoint(supplier.peppolId)}
+      <cac:PartyName><cbc:Name>${xml(supplier.legalName)}</cbc:Name></cac:PartyName>
+      <cac:PostalAddress><cbc:StreetName>${xml(supplier.street)}</cbc:StreetName><cbc:PostalZone>${xml(supplier.postal)}</cbc:PostalZone><cac:Country><cbc:IdentificationCode>SG</cbc:IdentificationCode></cac:Country></cac:PostalAddress>${gst ? `
+      <cac:PartyTaxScheme><cbc:CompanyID>${xml(supplier.gstRegNo)}</cbc:CompanyID><cac:TaxScheme><cbc:ID>GST</cbc:ID></cac:TaxScheme></cac:PartyTaxScheme>` : ''}
+      <cac:PartyLegalEntity><cbc:RegistrationName>${xml(supplier.legalName)}</cbc:RegistrationName><cbc:CompanyID>${xml(supplier.uen)}</cbc:CompanyID></cac:PartyLegalEntity>
+    </cac:Party>
+  </cac:AccountingSupplierParty>
+  <cac:AccountingCustomerParty>
+    <cac:Party>
+      ${endpoint(buyer.peppolId)}
+      <cac:PartyName><cbc:Name>${xml(buyer.name)}</cbc:Name></cac:PartyName>
+      <cac:PostalAddress><cbc:StreetName>${xml(buyer.street)}</cbc:StreetName><cbc:PostalZone>${xml(buyer.postal || supplier.postal)}</cbc:PostalZone><cac:Country><cbc:IdentificationCode>SG</cbc:IdentificationCode></cac:Country></cac:PostalAddress>
+      <cac:PartyLegalEntity><cbc:RegistrationName>${xml(buyer.name)}</cbc:RegistrationName></cac:PartyLegalEntity>
+    </cac:Party>
+  </cac:AccountingCustomerParty>
+  <cac:TaxTotal>
+    <cbc:TaxAmount currencyID="SGD">${amt(tax)}</cbc:TaxAmount>
+    <cac:TaxSubtotal>
+      <cbc:TaxableAmount currencyID="SGD">${amt(net)}</cbc:TaxableAmount>
+      <cbc:TaxAmount currencyID="SGD">${amt(tax)}</cbc:TaxAmount>
+      <cac:TaxCategory><cbc:ID>${code}</cbc:ID><cbc:Percent>${pct}</cbc:Percent><cac:TaxScheme><cbc:ID>GST</cbc:ID></cac:TaxScheme></cac:TaxCategory>
+    </cac:TaxSubtotal>
+  </cac:TaxTotal>
+  <cac:LegalMonetaryTotal>
+    <cbc:LineExtensionAmount currencyID="SGD">${amt(net)}</cbc:LineExtensionAmount>
+    <cbc:TaxExclusiveAmount currencyID="SGD">${amt(net)}</cbc:TaxExclusiveAmount>
+    <cbc:TaxInclusiveAmount currencyID="SGD">${amt(gross)}</cbc:TaxInclusiveAmount>
+    <cbc:PayableAmount currencyID="SGD">${amt(gross)}</cbc:PayableAmount>
+  </cac:LegalMonetaryTotal>${line(1, `Management fund contribution, ${inv.period}`, inv.mgmt)}${line(2, `Sinking fund contribution, ${inv.period}`, inv.sink)}
+</Invoice>
+`;
+  }
+  /* What is still missing before a file can be produced for this invoice. */
+  function einvoiceProblems(s, supplier) {
+    const out = [];
+    if (!supplier.legalName) out.push('the management corporation\'s legal name');
+    if (!supplier.uen) out.push('its UEN');
+    if (!supplier.street || !supplier.postal) out.push('its address and postal code');
+    if (ledgerOf(s).gstRegistered && !supplier.gstRegNo) out.push('its GST registration number');
+    return out;
+  }
+
+  /* ── a plain zip file (stored, not compressed) so several files download as one ── */
+  const CRC_TABLE = (() => { const t = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  function crc32(bytes) { let c = 0xFFFFFFFF; for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+  function utf8(str) { return new TextEncoder().encode(str); }
+  function zipStore(files) {
+    const parts = [], central = []; let offset = 0;
+    const u16 = (n) => [n & 255, (n >>> 8) & 255], u32 = (n) => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255];
+    for (const f of files) {
+      const name = utf8(f.name), data = typeof f.content === 'string' ? utf8(f.content) : f.content, crc = crc32(data);
+      const common = [...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(data.length), ...u32(data.length), ...u16(name.length), ...u16(0)];
+      const local = new Uint8Array([0x50, 0x4B, 3, 4, ...common]);
+      parts.push(local, name, data);
+      central.push(new Uint8Array([0x50, 0x4B, 1, 2, ...u16(20), ...common, ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(offset)]), name);
+      offset += local.length + name.length + data.length;
+    }
+    const cdSize = central.reduce((a, p) => a + p.length, 0);
+    const end = new Uint8Array([0x50, 0x4B, 5, 6, ...u16(0), ...u16(0), ...u16(files.length), ...u16(files.length), ...u32(cdSize), ...u32(offset), ...u16(0)]);
+    const all = [...parts, ...central, end], out = new Uint8Array(all.reduce((a, p) => a + p.length, 0));
+    let at = 0; for (const p of all) { out.set(p, at); at += p.length; }
+    return out;
+  }
+
   /* ── matching bank money to units ── */
   const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
   function parseDate(v) {
@@ -334,6 +524,21 @@
     d.status = take >= cents(d.amount) ? 'Forfeited' : 'Refunded'; d.settledOn = todayIso; d.note = note || '';
   }
 
+  /* ── facilities ── */
+  /* Is a facility shut on a given day? A closure is a from/to window with a reason; the
+     status 'Maintenance' shuts it until someone reopens it, and 'Closed' takes it out of use. */
+  function facilityClosure(fac, dateIso) {
+    if (!fac) return null;
+    if (fac.status === 'Closed') return { reason: 'Not in use', to: '' };
+    const d = dateNum(dateIso);
+    const win = (fac.closures || []).find(c => dateNum(c.from) <= d && d <= dateNum(c.to || '9999-12-31'));
+    if (win) return { reason: win.reason || 'Maintenance', to: win.to || '', id: win.id };
+    if (fac.status === 'Maintenance') return { reason: 'Maintenance', to: '' };
+    return null;
+  }
+  const facilityFor = (s, bookingName) => (s.facilities || []).find(f => f.name === bookingName) || (s.facilities || []).find(f => bookingName && bookingName.indexOf(f.name.split(' ')[0]) === 0);
+  const upcomingClosures = (fac, todayIso) => (fac.closures || []).filter(c => !c.to || dateNum(c.to) >= dateNum(todayIso)).sort((a, b) => dateNum(a.from) - dateNum(b.from));
+
   /* ── response-time targets on work orders ── */
   const DEFAULT_SLA = { High: 4, Medium: 24, Low: 72 };
   function slaState(s, t, nowIso) {
@@ -388,7 +593,9 @@
     invoiceTotal, outstanding, levyFor, runLevy, accruedInterest, allocateReceipt, unitBalance, ageing, totalOverdue, fundBalances,
     totalShare, shareOf, eligibleToVote, noticeDays, noticeDeadline, proxyCap, quorum, proxyBreaches, motionResult,
     complianceTemplate, complianceStatus, completeCompliance, propertySummary,
+    fyOf, paidAsAt, fundBalancesAsAt, budgetFor, budgetReport, auditPack, buildPintInvoice, einvoiceProblems, zipStore, crc32,
     parseDate, parseBankCsv, matchBankLines, applyBankLines, assignBankLine, giroCollection, toCsv,
+    facilityClosure, facilityFor, upcomingClosures,
     depositsHeld, depositsToCollect, settleDeposit, DEFAULT_SLA, slaState, DEFAULT_PRIVACY, privacyOf, maskId, purgeOld,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

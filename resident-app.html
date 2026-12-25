@@ -14,10 +14,10 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
 <script src="assets/boot.js"></script>
-<script src="assets/strata-core.js?v=6"></script>
-<script src="assets/app-state.js?v=6"></script>
-<script src="assets/app-utils.js?v=6"></script>
-<script src="assets/paynow-sandbox.js?v=6"></script>
+<script src="assets/strata-core.js?v=7"></script>
+<script src="assets/app-state.js?v=7"></script>
+<script src="assets/app-utils.js?v=7"></script>
+<script src="assets/paynow-sandbox.js?v=7"></script>
 <style>
 :root {
   --mx-bg: #0D0F12;
@@ -898,14 +898,17 @@ function markFeePaid() {
 function renderBookView() {
   const s = MX.get();
   const sel = document.getElementById('rb-facility');
-  sel.innerHTML = s.facilities.filter(f => f.status === 'Active').map(f => `<option value="${f.name}">${f.name}</option>`).join('');
+  sel.innerHTML = s.facilities.filter(f => f.status !== 'Closed').map(f => `<option value="${f.name}">${f.name}</option>`).join('');
   document.getElementById('rb-date').valueAsDate = document.getElementById('rb-date').valueAsDate || new Date();
 
   document.getElementById('rb-facility-list').innerHTML = s.facilities.map(f => {
-    const todays = s.bookings.filter(b => b.facility === f.name && b.date === new Date().toISOString().slice(0, 10));
-    const dotClass = f.status !== 'Active' ? 'slot-busy' : (todays.length === 0 ? 'slot-avail' : 'slot-partial');
-    return `<div class="booking-slot"><span class="slot-dot ${dotClass}"></span><div><div class="slot-name">${f.name}</div><div class="slot-detail">${f.status !== 'Active' ? f.status : (todays.length ? todays.length + ' booking(s) today' : 'Available today')}</div></div></div>`;
-  }).join('');
+    const shut = MXStrata.facilityClosure(f, MX.today());
+    const next = MXStrata.upcomingClosures(f, MX.today()).find(c => c.from > MX.today());
+    const todays = s.bookings.filter(b => b.facility === f.name && b.date === MX.today());
+    const dotClass = shut ? 'slot-busy' : (todays.length === 0 ? 'slot-avail' : 'slot-partial');
+    const detail = shut ? `Closed: ${shut.reason}${shut.to ? ', until ' + shut.to : ''}` : (todays.length ? todays.length + ' booking(s) today' : 'Available today') + (next ? ` · closed ${next.from}${next.to ? ' to ' + next.to : ''} (${next.reason})` : '');
+    return `<div class="booking-slot"><span class="slot-dot ${dotClass}"></span><div><div class="slot-name">${f.name}</div><div class="slot-detail">${detail}</div></div></div>`;
+  }).join('') || emptyStateHtml('ti-building-community', 'No facilities set up yet', '');
 
   const mine = s.bookings.filter(b => b.unit === RESIDENT_UNIT);
   document.getElementById('rb-my-bookings').innerHTML = mine.length ? mine.map(b => `
@@ -928,6 +931,8 @@ function submitFacilityBooking() {
 
   const clsMap = { Sports: 'bc-teal', Leisure: 'bc-blue', Entertainment: 'bc-purple', Event: 'bc-purple', Outdoor: 'bc-blue', Fitness: 'bc-teal' };
   const fac = s.facilities.find(f => f.name === facility);
+  const shut = MXStrata.facilityClosure(fac, date);
+  if (shut) { MXUtil.toast(`${facility} is closed on that day: ${shut.reason}`, 'error'); return; }
   MX.set(st => {
     st.bookings.push({ id: MX.uid('b'), date, facility, unit: RESIDENT_UNIT, time, cls: clsMap[fac && fac.category] || 'bc-teal' });
   });

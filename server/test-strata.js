@@ -157,4 +157,86 @@ assert.strictEqual(X.purgeOld(pv, '2026-12-25'), 2);
 assert.deepStrictEqual(pv.guests.map(g => g.id), [2, 3]); assert.strictEqual(pv.accessLog.length, 2);
 assert.strictEqual(X.purgeOld({ privacy: { visitorRetentionDays: 0 }, guests: [{ validTo: '2000-01-01' }] }, '2026-12-25'), 0, '0 means keep');
 
+// ── Facility closures ──
+const fac = { name: 'Tennis Court', status: 'Active', closures: [{ id: 'c1', from: '2027-01-10', to: '2027-01-12', reason: 'Resurfacing' }, { id: 'c2', from: '2027-03-01', to: '', reason: 'Lights' }] };
+assert.strictEqual(X.facilityClosure(fac, '2027-01-09'), null);
+assert.strictEqual(X.facilityClosure(fac, '2027-01-10').reason, 'Resurfacing');
+assert.strictEqual(X.facilityClosure(fac, '2027-01-12').to, '2027-01-12');
+assert.strictEqual(X.facilityClosure(fac, '2027-01-13'), null);
+assert.strictEqual(X.facilityClosure(fac, '2027-06-01').reason, 'Lights', 'a closure with no end date runs until it is reopened');
+assert.strictEqual(X.facilityClosure({ status: 'Maintenance' }, '2027-01-01').reason, 'Maintenance');
+assert.strictEqual(X.facilityClosure({ status: 'Closed' }, '2027-01-01').reason, 'Not in use');
+assert.deepStrictEqual(X.upcomingClosures(fac, '2027-02-01').map(c => c.id), ['c2']);
+assert.strictEqual(X.facilityFor({ facilities: [{ name: 'Tennis Court A–D' }, { name: 'Gymnasium' }] }, 'Tennis Court B').name, 'Tennis Court A–D');
+
+// ── Financial year, budget, audit pack ──
+assert.deepStrictEqual(X.fyOf('2026-12-25', 1), { start: '2026-01-01', end: '2026-12-31', label: 'FY 2026' });
+assert.deepStrictEqual(X.fyOf('2026-03-15', 4), { start: '2025-04-01', end: '2026-03-31', label: 'FY 2025/26' });
+assert.strictEqual(X.fyOf('2026-04-01', 4).label, 'FY 2026/27');
+const a = { ledger: { mgmtRate: 100, sinkRate: 20, openingMgmt: 1000, openingSink: 5000 },
+  units: [{ unit: 'A', owner: 'Ann', shareValue: 6 }, { unit: 'B', owner: 'Ben', shareValue: 4 }] };
+X.runLevy(a, '2026-01-01', id); X.runLevy(a, '2026-04-01', id); // A: 1,800 + 360 = 2,160 a quarter; B: 1,200 + 240 = 1,440
+X.allocateReceipt(a, 'A', 2160, { date: '2026-02-10' }, id);
+X.allocateReceipt(a, 'B', 1000, { date: '2026-03-01' }, id);
+X.allocateReceipt(a, 'A', 2160, { date: '2027-01-05' }, id); // next year
+a.fundExpenses = [
+  { date: '2026-03-15', fund: 'Management', category: 'Cleaning', payee: 'CleanCo', amount: 500 },
+  { date: '2026-06-01', fund: 'Sinking', category: 'Repainting', payee: 'Paint', amount: 300 },
+  { date: '2026-05-05', fund: 'Management', category: 'Misc', payee: 'Shop', amount: 50 },
+  { date: '2027-02-01', fund: 'Management', category: 'Cleaning', payee: 'CleanCo', amount: 200 }, // next year
+];
+a.budgets = [{ id: 'bg', fyStart: '2026-01-01', lines: [{ id: 'l1', fund: 'Management', category: 'Cleaning', amount: 2000 }, { id: 'l2', fund: 'Management', category: 'Security', amount: 3000 }, { id: 'l3', fund: 'Sinking', category: 'Repainting', amount: 1000 }] }];
+const fy26 = X.fyOf('2026-07-01', 1);
+const br = X.budgetReport(a, fy26);
+assert.deepStrictEqual(br.lines.map(l => [l.category, l.actual, l.left, l.pct]), [['Cleaning', 500, 1500, 25], ['Security', 0, 3000, 0], ['Repainting', 300, 700, 30]]);
+assert.deepStrictEqual(br.unbudgeted, [{ fund: 'Management', category: 'misc', actual: 50 }]);
+assert.deepStrictEqual(br.totals, { Management: { budget: 5000, actual: 550 }, Sinking: { budget: 1000, actual: 300 } });
+assert.deepStrictEqual(br.suggestedRates, { mgmt: 41.67, sink: 8.33 }, '5,000 / 10 shares / 12 months; 1,000 / 10 / 12');
+a.fundExpenses.push({ date: '2026-07-01', fund: 'Sinking', category: 'repainting', payee: 'Paint', amount: 900 });
+assert.strictEqual(X.budgetReport(a, fy26).lines[2].over, true, '1,200 spent against 1,000');
+a.fundExpenses.pop();
+// Audit pack for FY 2026. B's 1,000 on a 1,440 invoice splits 833.33 management, 166.67 sinking.
+const ap = X.auditPack(a, fy26);
+assert.deepStrictEqual([ap.management.opening, ap.management.invoiced, ap.management.received, ap.management.paidOut, ap.management.closing], [1000, 6000, 2633.33, 550, 3083.33]);
+assert.deepStrictEqual([ap.sinking.opening, ap.sinking.invoiced, ap.sinking.received, ap.sinking.paidOut, ap.sinking.closing], [5000, 1200, 526.67, 300, 5226.67]);
+assert.deepStrictEqual(ap.receivables, [{ unit: 'A', owner: 'Ann', amount: 2160 }, { unit: 'B', owner: 'Ben', amount: 1880 }]);
+assert.strictEqual(ap.receivablesTotal, 4040);
+assert.strictEqual(ap.receipts.length, 2); assert.strictEqual(ap.expenses.length, 3);
+assert.deepStrictEqual(ap.management.byCategory, [{ category: 'Cleaning', amount: 500 }, { category: 'Misc', amount: 50 }]);
+// Next year opens where this one closed, and the all-time balance agrees with the dated one.
+const ap27 = X.auditPack(a, X.fyOf('2027-06-01', 1));
+assert.strictEqual(ap27.management.opening, 3083.33); assert.strictEqual(ap27.sinking.opening, 5226.67);
+assert.deepStrictEqual(X.fundBalancesAsAt(a, '2099-01-01'), X.fundBalances(a));
+assert.strictEqual(X.fundBalances(a).mgmt, 4683.33);
+// An amount marked paid with no receipt behind it counts from the invoice's issue date.
+assert.strictEqual(X.paidAsAt({ receipts: [] }, { id: 'x', issued: '2026-04-01', paid: 100 }, '2026-03-31'), 0);
+assert.strictEqual(X.paidAsAt({ receipts: [] }, { id: 'x', issued: '2026-04-01', paid: 100 }, '2026-04-01'), 10000);
+
+// ── InvoiceNow file ──
+const sup = { legalName: 'MCST Plan No. 1234 & Co', uen: 'T08MC1234A', gstRegNo: 'M90312345X', street: '1 Bishan St', postal: '570001', peppolId: '0195:SGUENT08MC1234A' };
+const gs = { ledger: { gstRegistered: true, gstRate: 9 } };
+const invx = { no: 'LV-Q1-2026-0214', unit: '#02-14', period: 'Q1 2026', issued: '2026-01-01', due: '2026-01-31', mgmt: 1980, sink: 540, gst: 226.8, interest: 12, paid: 0 };
+const doc = X.buildPintInvoice(gs, invx, sup, { name: 'Tan <Ah> Kow', street: '#02-14 Riviera' });
+assert.ok(doc.includes('<cbc:CustomizationID>urn:peppol:pint:billing-1@sg-1</cbc:CustomizationID>'));
+assert.ok(doc.includes('<cbc:EndpointID schemeID="0195">SGUENT08MC1234A</cbc:EndpointID>'));
+assert.ok(doc.includes('MCST Plan No. 1234 &amp; Co') && doc.includes('Tan &lt;Ah&gt; Kow'), 'names are escaped');
+assert.ok(doc.includes('<cbc:TaxableAmount currencyID="SGD">2520.00</cbc:TaxableAmount>') && doc.includes('<cbc:TaxAmount currencyID="SGD">226.80</cbc:TaxAmount>'));
+assert.ok(doc.includes('<cbc:PayableAmount currencyID="SGD">2746.80</cbc:PayableAmount>'), 'late interest is not part of the e-invoice');
+assert.ok(doc.includes('<cbc:ID>SR</cbc:ID><cbc:Percent>9</cbc:Percent>') && doc.includes('M90312345X'));
+assert.strictEqual((doc.match(/<cac:InvoiceLine>/g) || []).length, 2);
+const ng = X.buildPintInvoice({ ledger: { gstRegistered: false } }, { ...invx, gst: 0 }, sup, { name: 'B', street: 'x' });
+assert.ok(ng.includes('<cbc:ID>NG</cbc:ID><cbc:Percent>0</cbc:Percent>') && !ng.includes('PartyTaxScheme') && ng.includes('<cbc:PayableAmount currencyID="SGD">2520.00</cbc:PayableAmount>'), 'not GST-registered: code NG, no GST number, no tax');
+assert.deepStrictEqual(X.einvoiceProblems(gs, { legalName: 'X' }), ['its UEN', 'its address and postal code', 'its GST registration number']);
+assert.deepStrictEqual(X.einvoiceProblems(gs, sup), []);
+// The zip opens with the system's own unzip and the XML is well formed.
+const fs2 = require('fs'), os2 = require('os'), path2 = require('path'), cp = require('child_process');
+const tmp = fs2.mkdtempSync(path2.join(os2.tmpdir(), 'mxzip-'));
+fs2.writeFileSync(path2.join(tmp, 't.zip'), X.zipStore([{ name: 'a/one.xml', content: doc }, { name: 'two.csv', content: 'x,y\n1,2\n' }]));
+assert.ok(/No errors detected/.test(cp.execFileSync('unzip', ['-t', path2.join(tmp, 't.zip')]).toString()));
+cp.execFileSync('unzip', ['-q', path2.join(tmp, 't.zip'), '-d', tmp]);
+assert.strictEqual(fs2.readFileSync(path2.join(tmp, 'a/one.xml'), 'utf8'), doc);
+cp.execFileSync('xmllint', ['--noout', path2.join(tmp, 'a/one.xml')]);
+fs2.rmSync(tmp, { recursive: true, force: true });
+assert.strictEqual(X.crc32(new TextEncoder().encode('123456789')), 0xCBF43926);
+
 console.log('All strata rule checks passed.');

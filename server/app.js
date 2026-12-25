@@ -75,6 +75,7 @@ function emptyState() {
   s.depositRules = { renovation: 0, facilities: {} };
   s.privacy = { ...Strata.DEFAULT_PRIVACY };
   s.slaHours = { ...Strata.DEFAULT_SLA };
+  s.einvoice = { legalName: '', uen: '', gstRegNo: '', street: '', postal: '', peppolId: '' };
   s.paynow = { mode: 'generated', uen: '', refPrefix: 'MX', uploadedQrDataUrl: null, uploadedQrName: null };
   return s;
 }
@@ -96,6 +97,8 @@ function demoState() {
     return v;
   };
   walk(s);
+  // The sample budget is for the financial year we are in now.
+  for (const b of s.budgets) b.fyStart = Strata.fyOf(todayISO(), 1).start;
   // Quarter names follow the moved dates.
   for (const inv of s.levyInvoices) { inv.period = Strata.quarterLabel(inv.issued); inv.no = `LV-${inv.period.replace(' ', '-')}-${inv.unit.replace(/[^0-9]/g, '')}`; }
   return s;
@@ -131,6 +134,10 @@ async function migrate() {
       const d = demo.units.find(x => x.unit === u.unit);
       if (d && u.shareValue === undefined) { u.shareValue = d.shareValue; changed = true; }
       if (d && d.giro && u.giro === undefined) { u.giro = true; changed = true; }
+    }
+    for (const e of cur.fundExpenses || []) {
+      const d = demo.fundExpenses.find(x => x.id === e.id);
+      if (d && e.category === undefined) { e.category = d.category; changed = true; }
     }
     if (changed) await q(`UPDATE properties SET state = $1, version = version + 1 WHERE id = 'prop-riviera'`, [JSON.stringify(cur)]);
   }
@@ -262,7 +269,7 @@ function mergeStateFrom(user, master, incoming) {
     if (!Array.isArray(incoming[k])) continue;
     const existing = master[k] || [];
     const before = new Map(existing.filter(x => x.unit === unit).map(x => [itemKey(x), x]));
-    const mine = incoming[k].filter(x => x && x.unit === unit).map(x => {
+    const mine = incoming[k].filter(x => x && x.unit === unit).filter(x => k !== 'bookings' || before.has(itemKey(x)) || !Strata.facilityClosure(Strata.facilityFor(master, x.facility), x.date)).map(x => {
       if (!(k in OFFICE_DECIDES)) return x;
       const was = before.get(itemKey(x));
       return { ...x, status: was ? was.status : OFFICE_DECIDES[k] };

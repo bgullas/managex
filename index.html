@@ -9,12 +9,13 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
 <script src="assets/boot.js"></script>
-<script src="assets/strata-core.js?v=6"></script>
-<script src="assets/app-state.js?v=6"></script>
-<script src="assets/app-utils.js?v=6"></script>
-<script src="assets/paynow-sandbox.js?v=6"></script>
-<script src="assets/strata.js?v=6"></script>
-<script src="assets/ops.js?v=6"></script>
+<script src="assets/strata-core.js?v=7"></script>
+<script src="assets/app-state.js?v=7"></script>
+<script src="assets/app-utils.js?v=7"></script>
+<script src="assets/paynow-sandbox.js?v=7"></script>
+<script src="assets/strata.js?v=7"></script>
+<script src="assets/ops.js?v=7"></script>
+<script src="assets/finance.js?v=7"></script>
 <style>
 :root {
   --mx-black: #0D0F12;
@@ -942,19 +943,11 @@ select.inp { cursor: pointer; }
 
     <div class="tab-pane" id="fc-tab-assets">
       <div class="card">
-        <div class="section-hdr"><div class="section-hdr-title">Facility registry</div><button class="btn btn-sm btn-primary"><i class="ti ti-plus" aria-hidden="true"></i> Add facility</button></div>
+        <div class="section-hdr"><div class="section-hdr-title">Facility registry</div><button class="btn btn-sm btn-primary" onclick="openFacilityModal()"><i class="ti ti-plus" aria-hidden="true"></i> Add facility</button></div>
         <div class="tbl-wrap">
           <table>
-            <thead><tr><th>Facility</th><th>Category</th><th>Capacity</th><th>Booking rules</th><th>Max/unit/month</th><th>Status</th></tr></thead>
-            <tbody>
-              <tr><td>Tennis Court A–D</td><td>Sports</td><td>4 per court</td><td>1h slots · 7am–10pm</td><td>4 bookings</td><td><span class="badge b-green">Active</span></td></tr>
-              <tr><td>Swimming Pool</td><td>Leisure</td><td>30 pax</td><td>Open access</td><td>—</td><td><span class="badge b-green">Active</span></td></tr>
-              <tr><td>Karaoke Room</td><td>Entertainment</td><td>10 pax</td><td>2h slots · 4pm–12am</td><td>2 bookings</td><td><span class="badge b-green">Active</span></td></tr>
-              <tr><td>Function Room A</td><td>Event</td><td>80 pax</td><td>Half / full day</td><td>2 bookings</td><td><span class="badge b-green">Active</span></td></tr>
-              <tr><td>BBQ Pits (3)</td><td>Outdoor</td><td>15 per pit</td><td>Evening slot</td><td>2 bookings</td><td><span class="badge b-amber">Maintenance</span></td></tr>
-              <tr><td>Games Room</td><td>Leisure</td><td>15 pax</td><td>Open access</td><td>—</td><td><span class="badge b-green">Active</span></td></tr>
-              <tr><td>Gymnasium</td><td>Fitness</td><td>20 pax</td><td>Open access · 6am–11pm</td><td>—</td><td><span class="badge b-green">Active</span></td></tr>
-            </tbody>
+            <thead><tr><th>Facility</th><th>Category</th><th>Capacity</th><th>Booking rules</th><th>Max/unit/month</th><th>Status</th><th></th></tr></thead>
+            <tbody id="facility-registry-tbody"></tbody>
           </table>
         </div>
       </div>
@@ -1340,6 +1333,16 @@ select.inp { cursor: pointer; }
       <button class="btn btn-sm btn-primary" onclick="openMeetingModal()"><i class="ti ti-plus" aria-hidden="true"></i> Call a meeting</button></div>
     <div id="meetings-root"></div>
   </div>
+  <div class="page" id="page-budget">
+    <div id="budget-root"></div>
+  </div>
+  <div class="page" id="page-auditpack">
+    <div id="auditpack-root"></div>
+  </div>
+  <div class="page" id="page-einvoice">
+    <div class="section-hdr"><div class="section-hdr-title">InvoiceNow files for contribution invoices</div></div>
+    <div id="einvoice-root"></div>
+  </div>
   <div class="page" id="page-banking">
     <div class="section-hdr"><div class="section-hdr-title">Bank matching: statement lines and GIRO</div></div>
     <div id="banking-root"></div>
@@ -1451,6 +1454,9 @@ const NAV = [
     {id:"arrears", icon:"ti-alert-triangle", label:"Arrears", badgeKey:"unitsInArrears"},
     {id:"banking", icon:"ti-building-bank", label:"Bank Matching", badgeKey:"bankUnmatched"},
     {id:"deposits", icon:"ti-wallet", label:"Deposits", badgeKey:"depositsDue"},
+    {id:"budget", icon:"ti-chart-bar", label:"Budget"},
+    {id:"auditpack", icon:"ti-file-certificate", label:"Audit Pack"},
+    {id:"einvoice", icon:"ti-file-code", label:"InvoiceNow"},
     {id:"fees", icon:"ti-receipt", label:"Management Fees"},
     {id:"payments", icon:"ti-cash", label:"Payments"},
     {id:"reports", icon:"ti-chart-pie", label:"Reports"},
@@ -1482,6 +1488,7 @@ const TITLES = {
   security:"Security Dashboard", renovations:"Renovation Requests",
   feedback:"Resident Feedback",
   banking:"Bank Matching", deposits:"Deposits", planned:"Planned Maintenance",
+  budget:"Budget", auditpack:"Audit Pack", einvoice:"InvoiceNow",
   ledger:"Strata Ledger", arrears:"Arrears", meetings:"AGM / EGM", compliance:"Statutory Calendar",
   "bg-dashboard":"BluGraph — Super Admin", "ma-dashboard":"MA Company Settings",
 };
@@ -2131,7 +2138,7 @@ function openBookingModal(date) {
   const s = MX.get();
   openModal('New booking — ' + date, `
     <div class="form-row"><label class="form-label">Facility</label>
-      <select class="inp" id="bk-facility">${s.facilities.filter(f=>f.status==='Active').map(f=>`<option>${f.name}</option>`).join('')}</select>
+      <select class="inp" id="bk-facility">${s.facilities.filter(f=>!MXStrata.facilityClosure(f, date)).map(f=>`<option>${f.name}</option>`).join('')}</select>
     </div>
     <div class="form-row"><label class="form-label">Unit</label>
       <select class="inp" id="bk-unit">${s.units.map(u=>`<option>${u.unit}</option>`).join('')}</select>
@@ -2148,6 +2155,8 @@ function submitBooking(date) {
   if (!MXUtil.validRequired(time)) { MXUtil.showFieldError(document.getElementById('bk-time'), 'Time slot required'); return; }
   const s = MX.get();
   const facMeta = s.facilities.find(f => f.name === facility);
+  const shut = MXStrata.facilityClosure(facMeta, date);
+  if (shut) { MXUtil.toast(`${facility} is closed on ${date}: ${shut.reason}`, 'error'); return; }
   const maxPerUnit = facMeta ? facMeta.maxPerUnit : 0;
   if (maxPerUnit > 0) {
     const monthPrefix = date.slice(0,7);
@@ -3353,7 +3362,7 @@ function renderPage(id) {
   if (id === 'vehicles') renderVehiclesTable();
   if (id === 'access') { applyIdPolicy(); renderGuestsList(); renderExpectedVisitors(); renderAccessLogTable(); renderVehiclesTable(); }
   if (id === 'security') { renderSecurityDashboard(); renderSecurityOps(); }
-  if (id === 'facilities') renderFacilityCalendar();
+  if (id === 'facilities') { renderFacilityCalendar(); renderFacilityRegistry(); }
   if (id === 'fees') renderFeesPage();
   if (id === 'payments') renderPaymentsPage();
   if (id === 'maintenance') renderMaintenanceKanban();
@@ -3369,6 +3378,9 @@ function renderPage(id) {
   if (id === 'quotations') renderQuotations();
   if (id === 'council') renderCouncil();
   if (id === 'settings') { renderSettingsPage(); renderPropertySettings(); renderSignins(); renderPrivacy(); }
+  if (id === 'budget') renderBudget();
+  if (id === 'auditpack') renderAuditPack();
+  if (id === 'einvoice') renderEinvoice();
   if (id === 'banking') renderBanking();
   if (id === 'deposits') renderDeposits();
   if (id === 'planned') renderPlanned();
