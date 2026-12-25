@@ -197,7 +197,15 @@
     };
   }
 
+  /* Set by the server's /assets/boot.js when this page is served by the ManAgeX server and
+     someone is signed in. On the static demo (GitHub Pages) that file sets it to null and
+     everything below falls back to this browser's own storage. */
+  const BOOT = global.__MX_BOOT__ || null;
+  const hasLocal = typeof window !== 'undefined' && typeof window.localStorage !== 'undefined';
+
   function load() {
+    if (BOOT) return BOOT.state;
+    if (!hasLocal) return seed();
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
@@ -217,13 +225,79 @@
   }
 
   function save(state) {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    if (BOOT) return pushRemote();
+    if (hasLocal) localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   }
 
   let state = load();
   const listeners = [];
+  const remoteListeners = [];
+  let version = BOOT ? BOOT.version : 0;
+  let rev = BOOT ? BOOT.rev : '';
+  let saving = false, dirty = false;
+
+  function say(msg, kind) {
+    if (global.MXUtil && global.MXUtil.toast) global.MXUtil.toast(msg, kind || 'info');
+  }
+  function signedOut() { global.location.href = '/login.html'; }
+
+  function adopt(boot) {
+    state = boot.state; version = boot.version; rev = boot.rev;
+    BOOT.propertyId = boot.propertyId; BOOT.today = boot.today;
+    remoteListeners.forEach(fn => { try { fn(state); } catch (e) { console.error(e); } });
+  }
+
+  /* One save in flight at a time; a change made meanwhile is sent straight after. The
+     server refuses a save made against an older copy (409) and hands back the current one. */
+  async function pushRemote() {
+    if (saving) { dirty = true; return; }
+    saving = true; dirty = false;
+    try {
+      const body = JSON.stringify({ propertyId: BOOT.propertyId, version, state });
+      const res = await fetch('/api/state', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body, keepalive: body.length < 60000 });
+      if (res.status === 401) return signedOut();
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 409 && data.boot) {
+        dirty = false;
+        adopt(data.boot);
+        say('Someone else changed this a moment ago, so your last change was not saved. Please do it again.', 'error');
+      } else if (res.ok) { version = data.version; rev = data.rev; }
+      else say(data.message || 'Could not save. Check your connection and try again.', 'error');
+    } catch (e) {
+      say('Could not save. Check your connection and try again.', 'error');
+    } finally {
+      saving = false;
+      if (dirty) pushRemote();
+    }
+  }
+
+  async function refresh(force) {
+    if (!BOOT || saving || dirty) return;
+    try {
+      const res = await fetch('/api/state' + (force ? '' : '?rev=' + encodeURIComponent(rev)));
+      if (res.status === 401 || res.status === 403) return signedOut();
+      const data = await res.json();
+      if (data.changed && !saving && !dirty) adopt(data.boot);
+    } catch (e) { /* offline for a moment; the next round will catch up */ }
+  }
+
+  async function api(method, path, body) {
+    const res = await fetch(path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+    if (res.status === 401) { signedOut(); throw new Error('Please sign in again.'); }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || 'That did not work. Please try again.');
+    return data;
+  }
+
+  if (BOOT && typeof document !== 'undefined') {
+    setInterval(() => { if (!document.hidden) refresh(); }, 6000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+  }
 
   const Store = {
+    remote: !!BOOT,
+    user: BOOT ? BOOT.user : null,
+    seed,
     get() { return state; },
     set(mutatorFn) {
       mutatorFn(state);
@@ -231,7 +305,14 @@
       listeners.forEach(fn => { try { fn(state); } catch (e) { console.error(e); } });
     },
     subscribe(fn) { listeners.push(fn); },
+    /* Called when data changed by someone else arrives from the server. */
+    onRemoteChange(fn) { remoteListeners.push(fn); },
+    refresh() { return refresh(true); },
+    api,
+    /* The static demo's sample data is written around this fixed day; on the server, today is today. */
+    today() { return BOOT ? BOOT.today : '2025-06-24'; },
     resetDemoData() {
+      if (BOOT) return;
       state = seed();
       save(state);
       localStorage.removeItem(CUR_USER_KEY);
@@ -241,9 +322,10 @@
       return prefix + '_' + Math.random().toString(36).slice(2, 9);
     },
     currentUser() {
+      if (BOOT) return 'user_' + BOOT.user.id;
       return localStorage.getItem(CUR_USER_KEY) || 'resident_02-14';
     },
   };
 
   global.MX = Store;
-})(window);
+})(typeof window !== 'undefined' ? window : globalThis);

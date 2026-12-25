@@ -3,3 +3,7 @@
 
 node_modules/
 server/data/payments.json
+
+.devdb/
+live-keys.txt
+presentation/*.pdf

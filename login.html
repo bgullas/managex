@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ManAgeX — Sign in</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Inter', system-ui, sans-serif; background: #0D0F12; color: #E8ECF4; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; font-size: 14px; }
+  .box { width: 100%; max-width: 380px; background: #1A1D23; border: 1px solid #2E3340; border-radius: 14px; padding: 28px; }
+  .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 22px; }
+  .mark { width: 38px; height: 38px; border-radius: 10px; background: linear-gradient(135deg, #00C9A7, #00956E); display: flex; align-items: center; justify-content: center; font-weight: 600; color: #fff; }
+  .name { font-size: 17px; font-weight: 600; color: #F4F7FF; }
+  .sub { font-size: 10px; color: #8B93A5; text-transform: uppercase; letter-spacing: .1em; }
+  h1 { font-size: 16px; font-weight: 600; color: #F4F7FF; margin-bottom: 6px; }
+  p.lead { color: #8B93A5; font-size: 13px; margin-bottom: 16px; line-height: 1.5; }
+  label { display: block; font-size: 11.5px; color: #8B93A5; margin: 12px 0 5px; font-weight: 500; }
+  input { width: 100%; padding: 10px 12px; background: #22262E; border: 1px solid #2E3340; border-radius: 6px; color: #E8ECF4; font-size: 14px; font-family: inherit; }
+  input:focus { outline: none; border-color: #00C9A7; }
+  button { width: 100%; margin-top: 18px; padding: 11px; border: none; border-radius: 6px; background: #00C9A7; color: #06241d; font-size: 14px; font-weight: 600; cursor: pointer; font-family: inherit; }
+  button:disabled { opacity: .6; cursor: default; }
+  .err { display: none; margin-top: 14px; padding: 9px 11px; border-radius: 6px; background: #E8455A20; color: #ff8a98; font-size: 12.5px; line-height: 1.45; }
+  .hide { display: none; }
+</style>
+</head>
+<body>
+<div class="box">
+  <div class="brand"><div class="mark">MX</div><div><div class="name">ManAgeX</div><div class="sub">Managing Access</div></div></div>
+
+  <form id="f-login" autocomplete="on">
+    <h1>Sign in</h1>
+    <p class="lead">Use the sign-in name and password you were given.</p>
+    <label for="username">Sign-in name</label>
+    <input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+    <button id="b-login" type="submit">Sign in</button>
+  </form>
+
+  <form id="f-change" class="hide" autocomplete="off">
+    <h1>Choose your own password</h1>
+    <p class="lead">The password you were given works once. Set one only you know, at least 10 characters.</p>
+    <label for="new1">New password</label>
+    <input id="new1" type="password" autocomplete="new-password" minlength="10" required>
+    <label for="new2">New password again</label>
+    <input id="new2" type="password" autocomplete="new-password" minlength="10" required>
+    <button id="b-change" type="submit">Save and continue</button>
+  </form>
+
+  <div class="err" id="err" role="alert"></div>
+</div>
+<script>
+  const $ = (id) => document.getElementById(id);
+  let givenPassword = '';
+  function showError(msg) { $('err').textContent = msg; $('err').style.display = msg ? 'block' : 'none'; }
+  async function post(path, body) {
+    const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || 'That did not work. Please try again.');
+    return data;
+  }
+  $('f-login').addEventListener('submit', async (e) => {
+    e.preventDefault(); showError(''); $('b-login').disabled = true;
+    try {
+      const data = await post('/api/login', { username: $('username').value, password: $('password').value });
+      if (data.mustChange) {
+        givenPassword = $('password').value;
+        $('f-login').classList.add('hide'); $('f-change').classList.remove('hide'); $('new1').focus();
+      } else location.href = data.home;
+    } catch (err) { showError(err.message); }
+    $('b-login').disabled = false;
+  });
+  $('f-change').addEventListener('submit', async (e) => {
+    e.preventDefault(); showError('');
+    if ($('new1').value !== $('new2').value) return showError('The two new passwords are not the same.');
+    $('b-change').disabled = true;
+    try {
+      const data = await post('/api/password', { currentPassword: givenPassword, newPassword: $('new1').value });
+      location.href = data.home;
+    } catch (err) { showError(err.message); }
+    $('b-change').disabled = false;
+  });
+</script>
+</body>
+</html>

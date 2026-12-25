@@ -1,9 +1,17 @@
 {
-  "name": "managex-netlify-backend",
+  "name": "managex",
   "version": "1.0.0",
   "private": true,
-  "description": "Netlify Functions deployment of the ManAgeX PayNow sandbox backend.",
+  "description": "ManAgeX server and PayNow sandbox",
   "dependencies": {
-    "@netlify/blobs": "^8.1.0"
+    "@netlify/blobs": "^8.1.0",
+    "pg": "^8.23.1"
+  },
+  "scripts": {
+    "start": "node server/app.js",
+    "test": "node server/test.js"
+  },
+  "devDependencies": {
+    "embedded-postgres": "^19.0.0-beta.20"
   }
 }

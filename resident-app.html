@@ -6,9 +6,10 @@
 <title>ManAgeX — Resident App</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
-<script src="assets/app-state.js?v=3"></script>
-<script src="assets/app-utils.js?v=3"></script>
-<script src="assets/paynow-sandbox.js?v=3"></script>
+<script src="assets/boot.js"></script>
+<script src="assets/app-state.js?v=4"></script>
+<script src="assets/app-utils.js?v=4"></script>
+<script src="assets/paynow-sandbox.js?v=4"></script>
 <style>
 :root {
   --mx-bg: #0D0F12;
@@ -181,7 +182,7 @@ body {
           <div class="greeting" id="home-greeting">Hello 👋</div>
           <span class="unit-tag" id="home-unit-tag" style="font-family:'Courier New';font-size:12px;font-weight:700;background:#00C9A720;color:#00C9A7;border:1px solid #00C9A730;padding:4px 10px;border-radius:20px"></span>
         </div>
-        <div class="sub-greeting">Riviera Gardens · Bishan</div>
+        <div class="sub-greeting" id="home-property">Riviera Gardens · Bishan</div>
       </div>
 
       <div class="quick-actions">
@@ -260,7 +261,7 @@ body {
         <div class="card" style="text-align:center;padding:24px">
           <div style="font-size:13px;color:var(--mx-secondary)" id="pay-unit-period"></div>
           <div style="font-size:42px;font-weight:700;color:var(--mx-white);margin:10px 0" id="pay-amount"></div>
-          <div style="font-size:12px;color:var(--mx-secondary);margin-bottom:24px">Due by 31 Jul 2025</div>
+          <div style="font-size:12px;color:var(--mx-secondary);margin-bottom:24px">Due by the end of the month</div>
 
           <div style="border:2px solid #D4537E;border-radius:var(--r-lg);padding:22px;background:#fff;margin-bottom:18px">
             <div style="font-size:14px;font-weight:700;color:#D4537E;margin-bottom:14px">PayNow</div>
@@ -350,6 +351,15 @@ body {
         <div class="section-label" style="margin-top:16px">Household residents</div>
         <div class="card" id="rp-residents"></div>
         <button class="add-vehicle-btn" onclick="MXUtil.toast('Add resident form coming soon','info')"><i class="ti ti-plus" aria-hidden="true"></i> Add resident / sub-tenant</button>
+        <div id="rp-account" style="display:none;margin-top:18px">
+          <div class="section-label">Your sign-in</div>
+          <div class="card">
+            <input class="inp" id="rp-pw-current" type="password" placeholder="Current password" autocomplete="current-password">
+            <input class="inp" id="rp-pw-new" type="password" placeholder="New password (at least 10 characters)" autocomplete="new-password">
+            <button class="btn-secondary" onclick="residentChangePassword()"><i class="ti ti-lock" aria-hidden="true"></i> Change password</button>
+          </div>
+          <button class="btn-secondary" style="margin-top:10px" onclick="residentSignOut()"><i class="ti ti-logout" aria-hidden="true"></i> Sign out</button>
+        </div>
       </div>
     </div>
 
@@ -498,7 +508,12 @@ const VIEW_NAV_MAP = {
   vehicles: null, renovation: null, feedback: null, services: null, updates: null
 };
 
-const RESIDENT_UNIT = '#02-14';
+// On the server the unit comes from the signed-in resident's account.
+const RESIDENT_UNIT = (MX.remote && MX.user.unit) || '#02-14';
+function propertyInfo() {
+  const pf = MX.get().platform;
+  return pf.properties.find(p => p.id === pf.currentPropertyId) || { name: 'Riviera Gardens', address: 'Bishan' };
+}
 
 let curView = 'home';
 function switchView(id) {
@@ -518,7 +533,8 @@ function switchView(id) {
 
 function unitInfo() {
   const s = MX.get();
-  return s.units.find(u => u.unit === RESIDENT_UNIT) || s.units[0];
+  return s.units.find(u => u.unit === RESIDENT_UNIT) || (MX.remote ? null : s.units[0])
+    || { unit: RESIDENT_UNIT, owner: MX.remote ? MX.user.displayName : 'Resident', email: '—', phone: '—', occType: '—', residents: 0, residentsNote: '', monthlyFee: 0, feeStatus: '—' };
 }
 
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -529,7 +545,8 @@ const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov
 function renderHome() {
   const s = MX.get();
   const u = unitInfo();
-  const firstName = u.owner.split(' ')[0];
+  const firstName = (MX.remote ? MX.user.displayName : u.owner).split(' ')[0];
+  document.getElementById('home-property').textContent = `${propertyInfo().name} · ${propertyInfo().address}`;
   document.getElementById('home-greeting').textContent = `Hello, ${firstName} 👋`;
   document.getElementById('home-unit-tag').textContent = u.unit;
 
@@ -742,6 +759,8 @@ function showResidentPayStatus(status, intent) {
 }
 
 function recordResidentSandboxPayment(intent) {
+  // On the server the payment is written to the property's records by the server itself.
+  if (MX.remote) { MXUtil.toast('Payment confirmed', 'success'); MX.refresh().then(renderPaymentView); return; }
   const u = unitInfo();
   MX.set(s => {
     s.payments.unshift({ unit: intent.unit, date: new Date(intent.paidAt || Date.now()).toLocaleDateString('en-SG',{day:'numeric',month:'short'}), period: intent.period, amount: intent.amount, method: 'PayNow', ref: intent.reference });
@@ -875,7 +894,7 @@ function renderProfileView() {
   document.getElementById('rp-details').innerHTML = `
     <div class="access-item"><div style="color:var(--mx-secondary);width:90px;flex-shrink:0;font-size:12px">Email</div><div>${u.email}</div></div>
     <div class="access-item"><div style="color:var(--mx-secondary);width:90px;flex-shrink:0;font-size:12px">Mobile</div><div>${u.phone}</div></div>
-    <div class="access-item"><div style="color:var(--mx-secondary);width:90px;flex-shrink:0;font-size:12px">Unit</div><div>${u.unit} · Riviera Gardens</div></div>
+    <div class="access-item"><div style="color:var(--mx-secondary);width:90px;flex-shrink:0;font-size:12px">Unit</div><div>${u.unit} · ${propertyInfo().name}</div></div>
     <div class="access-item"><div style="color:var(--mx-secondary);width:90px;flex-shrink:0;font-size:12px">Status</div><div><span class="badge b-teal">${u.occType}</span></div></div>
   `;
   document.getElementById('rp-residents').innerHTML = `
@@ -1023,6 +1042,29 @@ function renderView(id) {
   if (id === 'updates') renderUpdatesView();
 }
 
+async function residentChangePassword() {
+  try {
+    await MX.api('POST', '/api/password', { currentPassword: document.getElementById('rp-pw-current').value, newPassword: document.getElementById('rp-pw-new').value });
+    document.getElementById('rp-pw-current').value = ''; document.getElementById('rp-pw-new').value = '';
+    MXUtil.toast('Password changed', 'success');
+  } catch (e) { MXUtil.toast(e.message, 'error'); }
+}
+async function residentSignOut() {
+  try { await MX.api('POST', '/api/logout', {}); } catch (e) { /* signed out already */ }
+  location.href = '/login.html';
+}
+if (MX.remote) {
+  document.getElementById('rp-account').style.display = '';
+  // No bank is connected, so a resident cannot declare their own fee paid on the server.
+  const markBtn = document.getElementById('rs-mark-paid-btn');
+  if (markBtn) markBtn.remove();
+  // Redraw when the office changes something, unless the resident is in the middle of typing.
+  MX.onRemoteChange(() => {
+    const el = document.activeElement;
+    if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
+    renderView(curView);
+  });
+}
 renderView('home');
 </script>
 </body>

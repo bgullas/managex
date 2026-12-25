@@ -10,12 +10,14 @@
    mode it's in automatically and falls back to polling without any manual toggle. */
 (function (global) {
   const DEPLOYED_API_BASE = 'https://managex-paynow-sandbox.netlify.app/api';
-  const API_BASE = global.MX_API_BASE ||
-    (global.location && global.location.hostname === 'localhost' ? 'http://localhost:8787' : DEPLOYED_API_BASE);
+  // Served by the ManAgeX server: the sandbox lives on the same address, behind the sign-in.
+  const SAME_SERVER = !!global.__MX_BOOT__;
+  const API_BASE = global.MX_API_BASE || (SAME_SERVER ? '/api' :
+    (global.location && global.location.hostname === 'localhost' ? 'http://localhost:8787' : DEPLOYED_API_BASE));
   let online = false;
   let sse = null;
   const sseListeners = [];
-  const sseSupported = API_BASE.indexOf('localhost') !== -1;
+  const sseSupported = !SAME_SERVER && API_BASE.indexOf('localhost') !== -1;
 
   async function checkHealth() {
     try {

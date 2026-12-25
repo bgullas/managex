@@ -8,9 +8,10 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
-<script src="assets/app-state.js?v=3"></script>
-<script src="assets/app-utils.js?v=3"></script>
-<script src="assets/paynow-sandbox.js?v=3"></script>
+<script src="assets/boot.js"></script>
+<script src="assets/app-state.js?v=4"></script>
+<script src="assets/app-utils.js?v=4"></script>
+<script src="assets/paynow-sandbox.js?v=4"></script>
 <style>
 :root {
   --mx-black: #0D0F12;
@@ -593,7 +594,7 @@ select.inp { cursor: pointer; }
     <i class="ti ti-chevron-down" style="font-size:13px;color:var(--mx-muted)" aria-hidden="true"></i>
   </div>
 
-  <div class="form-row" style="padding:0 14px 10px;margin:0">
+  <div class="form-row" id="role-switch-row" style="padding:0 14px 10px;margin:0">
     <label class="form-label" style="font-size:9.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--mx-muted)">Viewing as</label>
     <select class="inp" id="role-switcher" onchange="switchRole(this.value)" style="font-size:12px;padding:7px 9px">
       <option value="bluegraph">BluGraph (Super Admin)</option>
@@ -605,8 +606,12 @@ select.inp { cursor: pointer; }
   <div class="nav-wrap" id="nav-root"></div>
 
   <div class="sidebar-footer">
-    <div class="nav-item" style="margin:0"><i class="ti ti-user-circle" aria-hidden="true"></i><span>Admin (MA Office)</span></div>
-    <div class="nav-item" style="margin:0" onclick="goto('settings')"><i class="ti ti-settings" aria-hidden="true"></i><span>Settings</span></div>
+    <div class="nav-item" style="margin:0"><i class="ti ti-user-circle" aria-hidden="true"></i><span id="account-name">Admin (MA Office)</span></div>
+    <div class="nav-item" id="nav-settings-item" style="margin:0" onclick="goto('settings')"><i class="ti ti-settings" aria-hidden="true"></i><span>Settings</span></div>
+    <div id="account-actions" style="display:none">
+      <div class="nav-item" style="margin:0" onclick="openChangePasswordModal()"><i class="ti ti-lock" aria-hidden="true"></i><span>Change password</span></div>
+      <div class="nav-item" style="margin:0" onclick="signOut()"><i class="ti ti-logout" aria-hidden="true"></i><span>Sign out</span></div>
+    </div>
   </div>
 </nav>
 
@@ -627,7 +632,7 @@ select.inp { cursor: pointer; }
 
   <!-- ════ DASHBOARD ════ -->
   <div class="page active" id="page-dashboard">
-    <div class="grid4" style="margin-bottom:18px">
+    <div class="grid4" id="dash-kpis" style="margin-bottom:18px">
       <div class="kpi">
         <div class="kpi-label">Total units</div>
         <div class="kpi-value">312</div>
@@ -655,7 +660,7 @@ select.inp { cursor: pointer; }
     </div>
 
     <div class="grid2" style="margin-bottom:16px">
-      <div class="card">
+      <div class="card" id="dash-access-card">
         <div class="card-title"><i class="ti ti-door-enter" aria-hidden="true"></i> Live access events</div>
         <div class="access-row"><span class="access-dot ad-green"></span><div style="flex:1"><div>#07-22 — Visitor QR scan · Gate A</div><div style="font-size:11px;color:var(--mx-muted)">2 min ago</div></div><span class="badge b-green">Granted</span></div>
         <div class="access-row"><span class="access-dot ad-amber"></span><div style="flex:1"><div>SJK4521T — ANPR detected · Car park</div><div style="font-size:11px;color:var(--mx-muted)">5 min ago</div></div><span class="badge b-amber">Pending</span></div>
@@ -671,7 +676,7 @@ select.inp { cursor: pointer; }
     </div>
 
     <div class="grid2">
-      <div class="card">
+      <div class="card" id="dash-fee-card">
         <div class="card-title"><i class="ti ti-receipt" aria-hidden="true"></i> Fee collection — Jun 2025</div>
         <div class="stat-row"><span style="color:var(--mx-secondary)">Collected</span><strong style="color:var(--mx-white)">$218,400</strong></div>
         <div class="stat-row"><span style="color:var(--mx-secondary)">Outstanding</span><span style="color:var(--mx-red)">$13,200</span></div>
@@ -680,7 +685,7 @@ select.inp { cursor: pointer; }
         <div class="progress-bg" style="margin-top:14px"><div class="progress-fill" style="width:94%"></div></div>
         <div style="font-size:11px;color:var(--mx-muted);margin-top:5px">94.2% collected</div>
       </div>
-      <div class="card">
+      <div class="card" id="dash-occ-card">
         <div class="card-title"><i class="ti ti-building-community" aria-hidden="true"></i> Facility occupancy today</div>
         <div class="stat-row"><span><i class="ti ti-tennisball" style="font-size:13px;margin-right:5px;color:var(--mx-teal)" aria-hidden="true"></i>Tennis Courts (4)</span><div class="occ-bar"><div class="progress-bg" style="width:100px;margin-top:0"><div class="progress-fill" style="width:75%"></div></div><span style="font-size:11px;color:var(--mx-secondary);min-width:28px">75%</span></div></div>
         <div class="stat-row"><span><i class="ti ti-pool" style="font-size:13px;margin-right:5px;color:var(--mx-blue)" aria-hidden="true"></i>Swimming Pool</span><div class="occ-bar"><div class="progress-bg" style="width:100px;margin-top:0"><div class="progress-fill" style="width:60%"></div></div><span style="font-size:11px;color:var(--mx-secondary);min-width:28px">60%</span></div></div>
@@ -898,13 +903,13 @@ select.inp { cursor: pointer; }
         <div class="tab" onclick="st('fc','occ',event)">Occupancy</div>
         <div class="tab" onclick="st('fc','assets',event)">Manage facilities</div>
       </div>
-      <button class="btn btn-primary btn-sm" onclick="openBookingModal('2025-06-24')"><i class="ti ti-plus" aria-hidden="true"></i> New booking</button>
+      <button class="btn btn-primary btn-sm" onclick="openBookingModal(MX.today())"><i class="ti ti-plus" aria-hidden="true"></i> New booking</button>
     </div>
 
     <div class="tab-pane active" id="fc-tab-cal">
       <div class="card">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
-          <strong style="color:var(--mx-white)">June 2025</strong>
+          <strong style="color:var(--mx-white)" id="fac-cal-month">June 2025</strong>
           <div style="display:flex;gap:6px">
             <button class="btn btn-sm">Day</button>
             <button class="btn btn-sm btn-primary">Week</button>
@@ -998,9 +1003,9 @@ select.inp { cursor: pointer; }
           <span class="sandbox-status" id="ma-sandbox-status"><span class="dot"></span> Sandbox backend — checking…</span>
         </div>
         <div style="text-align:center;margin-bottom:18px">
-          <div style="font-size:12px;color:var(--mx-secondary);margin-bottom:4px">Unit #02-14 · June 2025</div>
-          <div style="font-size:32px;font-weight:600;color:var(--mx-white)">$850.00</div>
-          <div style="font-size:11px;color:var(--mx-green);margin-top:4px">All previous months paid</div>
+          <select class="inp" id="ma-pay-unit" aria-label="Unit" style="max-width:220px;margin:0 auto 8px" onchange="renderPaymentsPage()"></select>
+          <div style="font-size:12px;color:var(--mx-secondary);margin-bottom:4px" id="ma-pay-label">Unit #02-14 · June 2025</div>
+          <div style="font-size:32px;font-weight:600;color:var(--mx-white)" id="ma-pay-amount">$850.00</div>
         </div>
         <div class="paynow-frame">
           <div style="font-size:14px;font-weight:700;color:#D4537E;margin-bottom:12px;display:flex;align-items:center;justify-content:center;gap:6px">
@@ -1132,7 +1137,21 @@ select.inp { cursor: pointer; }
         <div id="pn-uploaded-preview" style="margin-top:12px;text-align:center"></div>
       </div>
     </div>
-    <div class="card">
+    <div class="card" id="signins-card" style="display:none;margin-bottom:14px">
+      <div class="card-title" style="justify-content:space-between">
+        <span><i class="ti ti-users" aria-hidden="true"></i> Sign-ins for this property</span>
+        <span style="display:flex;gap:6px">
+          <button class="btn btn-sm btn-primary" onclick="openAddSigninModal('resident')"><i class="ti ti-plus" aria-hidden="true"></i> Resident</button>
+          <button class="btn btn-sm" onclick="openAddSigninModal('security')"><i class="ti ti-plus" aria-hidden="true"></i> Security staff</button>
+        </span>
+      </div>
+      <p style="color:var(--mx-secondary);font-size:12.5px;margin-bottom:10px">Residents sign in to the resident app and see only their own unit. Security staff see visitors, vehicles, parcels and approved works.</p>
+      <div class="tbl-wrap"><table>
+        <thead><tr><th>Name</th><th>Sign-in name</th><th>Kind</th><th>Unit</th><th>Status</th><th></th></tr></thead>
+        <tbody id="signins-tbody"></tbody>
+      </table></div>
+    </div>
+    <div class="card" id="demo-data-card">
       <div class="card-title"><i class="ti ti-refresh" aria-hidden="true"></i> Demo data</div>
       <p style="color:var(--mx-secondary);font-size:13px;margin-bottom:12px">Everything in this demo is stored in your browser's local storage. If you've been clicking around and want a clean slate, reset to the original seed data.</p>
       <button class="btn btn-danger" onclick="resetDemoConfirm()"><i class="ti ti-trash" aria-hidden="true"></i> Reset demo data</button>
@@ -1304,6 +1323,7 @@ select.inp { cursor: pointer; }
   <div class="page" id="page-bg-dashboard">
     <div class="section-hdr">
       <div class="section-hdr-title">Managing agent companies on the platform</div>
+      <button class="btn btn-sm btn-primary" id="bg-add-ma-btn" style="display:none" onclick="openAddMaModal()"><i class="ti ti-plus" aria-hidden="true"></i> Add managing agent</button>
     </div>
     <div class="grid4" id="bg-kpis" style="margin-bottom:16px"></div>
     <div id="bg-ma-list"></div>
@@ -1313,7 +1333,7 @@ select.inp { cursor: pointer; }
   <!-- ════ MA COMPANY VIEW ════ -->
   <div class="page" id="page-ma-dashboard">
     <div class="section-hdr">
-      <div class="section-hdr-title">Frontline Property Management — company settings</div>
+      <div class="section-hdr-title" id="ma-dash-title">Frontline Property Management — company settings</div>
     </div>
     <div class="card" style="margin-bottom:14px">
       <div class="card-title"><i class="ti ti-building" aria-hidden="true"></i> Company details</div>
@@ -1338,9 +1358,10 @@ select.inp { cursor: pointer; }
       <div id="ma-modules-toggles"></div>
     </div>
     <div class="card">
-      <div class="card-title"><i class="ti ti-building-community" aria-hidden="true"></i> Properties under this MA</div>
+      <div class="card-title" style="justify-content:space-between"><span><i class="ti ti-building-community" aria-hidden="true"></i> Properties under this MA</span>
+        <button class="btn btn-sm btn-primary" id="ma-add-prop-btn" style="display:none" onclick="openAddPropertyModal()"><i class="ti ti-plus" aria-hidden="true"></i> Add property</button></div>
       <div class="tbl-wrap"><table>
-        <thead><tr><th>Property</th><th>Address</th><th>Units</th><th>Status</th></tr></thead>
+        <thead><tr><th>Property</th><th>Address</th><th>Units</th><th>Status</th><th></th></tr></thead>
         <tbody id="ma-properties-tbody"></tbody>
       </table></div>
     </div>
@@ -1427,11 +1448,25 @@ function navBadgeCount(key) {
   return 0;
 }
 
-let currentRole = 'property';
+/* On the server the view follows the signed-in account; on the static demo it is a free switch. */
+const ACCOUNT_VIEW = { super_admin: 'bluegraph', ma_admin: 'ma', property_manager: 'property', security: 'property' };
+let currentRole = MX.remote ? ACCOUNT_VIEW[MX.user.role] : 'property';
+const SECURITY_PAGES = ['access', 'security', 'parcels'];
+function currentMaCompany() {
+  const pf = MX.get().platform;
+  const prop = pf.properties.find(p => p.id === pf.currentPropertyId);
+  return pf.maCompanies.find(m => m.id === (prop ? prop.maCompanyId : pf.currentMACompanyId)) || null;
+}
 function activeNavSet() {
   if (currentRole === 'bluegraph') return BLUEGRAPH_NAV;
   if (currentRole === 'ma') return MA_NAV;
-  return NAV;
+  if (MX.remote && MX.user.role === 'security') {
+    return NAV.map(g => ({ ...g, items: g.items.filter(it => SECURITY_PAGES.includes(it.id)) })).filter(g => g.items.length);
+  }
+  // BluGraph switches whole menu groups on or off per managing agent.
+  const ma = currentMaCompany();
+  const on = ma ? ma.modulesEnabled : {};
+  return NAV.filter(g => on[g.group.toLowerCase()] !== false);
 }
 
 function renderNav() {
@@ -1456,10 +1491,11 @@ let cur = 'dashboard';
 renderNav();
 
 function switchRole(role) {
+  if (MX.remote && role !== ACCOUNT_VIEW[MX.user.role] && !(MX.user.role === 'ma_admin' && role === 'property' && MX.get().platform.currentPropertyId)) return;
   currentRole = role;
   if (role === 'bluegraph') cur = 'bg-dashboard';
   else if (role === 'ma') cur = 'ma-dashboard';
-  else cur = 'dashboard';
+  else cur = (MX.remote && MX.user.role === 'security') ? 'security' : 'dashboard';
   document.querySelectorAll('.page.active').forEach(p => p.classList.remove('active'));
   const pageEl = document.getElementById('page-' + cur);
   if (pageEl) pageEl.classList.add('active');
@@ -1528,8 +1564,47 @@ function resetDemoConfirm() {
 /* ════════════════════════════════════════════════════════════════
    Dashboard
    ════════════════════════════════════════════════════════════════ */
+const MONTH_ABBR = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+/* On the server every property has its own figures, so the dashboard is worked out from
+   that property's records. (The static demo keeps its fixed showcase numbers.) */
+function renderDashboardFigures(s) {
+  const pf = s.platform;
+  const prop = pf.properties.find(p => p.id === pf.currentPropertyId) || { units: 0 };
+  const today = MX.today();
+  const mon = MONTH_ABBR[Number(today.slice(5, 7)) - 1];
+  const money = n => '$' + Math.round(n).toLocaleString();
+  const openPasses = s.guests.filter(g => g.status === 'Active' || g.status === 'Pending ANPR');
+  const expected = s.units.reduce((a, u) => a + (Number(u.monthlyFee) || 0), 0);
+  const collected = s.units.reduce((a, u) => a + ((s.feeRecords[u.unit] || {})[mon] === 'paid' ? (Number(u.monthlyFee) || 0) : 0), 0);
+  const rate = expected ? Math.round(collected / expected * 1000) / 10 : 0;
+  const todays = s.bookings.filter(b => b.date === today);
+  const activeFacilities = s.facilities.filter(f => f.status === 'Active');
+  document.getElementById('dash-kpis').innerHTML = `
+    <div class="kpi"><div class="kpi-label">Total units</div><div class="kpi-value">${prop.units}</div><div class="kpi-sub">${s.units.length} on record so far</div></div>
+    <div class="kpi"><div class="kpi-label">Open visitor passes</div><div class="kpi-value">${openPasses.length}</div><div class="kpi-sub">${openPasses.filter(g => g.plate).length} with a vehicle</div></div>
+    <div class="kpi"><div class="kpi-label">Fees collected (${mon})</div><div class="kpi-value">${money(collected)}</div><div class="kpi-sub">of ${money(expected)} expected</div><div class="kpi-delta ${rate >= 90 ? 'up' : 'down'}">${rate}% rate</div></div>
+    <div class="kpi"><div class="kpi-label">Facilities booked</div><div class="kpi-value">${todays.length}</div><div class="kpi-sub">Today · ${activeFacilities.length} active amenities</div></div>`;
+  const dot = o => o === 'Granted' ? 'ad-green' : o === 'Denied' ? 'ad-red' : 'ad-amber';
+  const badge = o => o === 'Granted' ? 'b-green' : o === 'Denied' ? 'b-red' : 'b-amber';
+  document.getElementById('dash-access-card').innerHTML = `<div class="card-title"><i class="ti ti-door-enter" aria-hidden="true"></i> Latest access events</div>` +
+    (s.accessLog.slice(0, 5).map(l => `<div class="access-row"><span class="access-dot ${dot(l.outcome)}"></span><div style="flex:1"><div>${l.identity} · ${l.gate || ''}</div><div style="font-size:11px;color:var(--mx-muted)">${l.time || ''}</div></div><span class="badge ${badge(l.outcome)}">${l.outcome}</span></div>`).join('')
+      || emptyState('ti-door-enter', 'No access events yet', ''));
+  document.getElementById('dash-fee-card').innerHTML = `
+    <div class="card-title"><i class="ti ti-receipt" aria-hidden="true"></i> Fee collection — ${mon} ${today.slice(0, 4)}</div>
+    <div class="stat-row"><span style="color:var(--mx-secondary)">Collected</span><strong style="color:var(--mx-white)">${money(collected)}</strong></div>
+    <div class="stat-row"><span style="color:var(--mx-secondary)">Outstanding</span><span style="color:var(--mx-red)">${money(expected - collected)}</span></div>
+    <div class="stat-row"><span style="color:var(--mx-secondary)">Expected total</span><strong style="color:var(--mx-white)">${money(expected)}</strong></div>
+    <div class="progress-bg" style="margin-top:14px"><div class="progress-fill" style="width:${rate}%"></div></div>
+    <div style="font-size:11px;color:var(--mx-muted);margin-top:5px">${rate}% collected, from the ${s.units.length} unit${s.units.length === 1 ? '' : 's'} on record</div>`;
+  document.getElementById('dash-occ-card').innerHTML = `<div class="card-title"><i class="ti ti-building-community" aria-hidden="true"></i> Facility bookings today</div>` +
+    (activeFacilities.map(f => {
+      const n = todays.filter(b => b.facility && b.facility.indexOf(f.name.split(' ')[0]) === 0).length;
+      return `<div class="stat-row"><span>${f.name}</span><span style="font-size:12px;color:var(--mx-secondary)">${n} booking${n === 1 ? '' : 's'}</span></div>`;
+    }).join('') || emptyState('ti-building-community', 'No facilities set up yet', ''));
+}
 function renderDashboard() {
   const s = MX.get();
+  if (MX.remote) renderDashboardFigures(s);
   const pendingBox = document.getElementById('dash-pending-approvals');
   if (pendingBox) {
     const items = s.pendingApprovals;
@@ -1979,10 +2054,15 @@ function renderFacilityCalendar() {
   const grid = document.getElementById('fac-cal-grid');
   if (!grid) return;
   const s = MX.get();
-  const days = [
-    {d:23, date:'2025-06-23'}, {d:24, date:'2025-06-24'}, {d:25, date:'2025-06-25'}, {d:26, date:'2025-06-26'},
-    {d:27, date:'2025-06-27'}, {d:28, date:'2025-06-28'}, {d:29, date:'2025-06-29'}, {d:30, date:'2025-06-30'}
-  ];
+  // Two weeks, starting on the Monday of the current week.
+  const t0 = Date.parse(MX.today() + 'T00:00:00Z');
+  const monday = t0 - ((new Date(t0).getUTCDay() + 6) % 7) * 86400000;
+  const days = Array.from({ length: 14 }, (_, i) => {
+    const d = new Date(monday + i * 86400000);
+    return { d: d.getUTCDate(), date: d.toISOString().slice(0, 10) };
+  });
+  const monthEl = document.getElementById('fac-cal-month');
+  if (monthEl) monthEl.textContent = new Date(t0).toLocaleString('en-SG', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   const hdrs = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(h => `<div class="cal-hdr">${h}</div>`).join('');
   const cells = days.map(dy => {
     const bookings = s.bookings.filter(b => b.date === dy.date);
@@ -2274,7 +2354,7 @@ function submitProxyVote(pollId) {
     if (!p) return;
     p.options[optIndex].votes++;
     p.proxyVotes = p.proxyVotes || [];
-    p.proxyVotes.push({ unit, optIndex, recordedOn: '2025-06-24' });
+    p.proxyVotes.push({ unit, optIndex, recordedOn: MX.today() });
   });
   closeModal();
   MXUtil.toast('Proxy vote recorded for ' + unit, 'success');
@@ -2361,7 +2441,7 @@ function submitParcel() {
    Vendors
    ════════════════════════════════════════════════════════════════ */
 function daysUntil(dateStr) {
-  return Math.round((new Date(dateStr) - new Date('2025-06-24')) / 86400000);
+  return Math.round((new Date(dateStr) - new Date(MX.today())) / 86400000);
 }
 function renderVendors() {
   const tbody = document.getElementById('vendors-tbody');
@@ -2477,7 +2557,7 @@ function submitRenewVendor(id) {
    Council governance — meeting minutes, quotations/tenders, council members, AGM compliance
    ════════════════════════════════════════════════════════════════ */
 function minutesStatus(m) {
-  const today = new Date('2025-06-24');
+  const today = new Date(MX.today());
   const from = new Date(m.displayedFrom);
   if (today < from) return 'Not yet posted';
   const until = new Date(from.getTime() + 14 * 86400000);
@@ -2527,8 +2607,8 @@ function submitMinutes() {
   if (!MXUtil.validRequired(docRefEl.value)) { MXUtil.showFieldError(docRefEl, 'Document reference required'); return; }
   MX.set(s => {
     s.minutesRegister.unshift({
-      id: MX.uid('mr'), meetingType: document.getElementById('mr-type').value, meetingDate: document.getElementById('mr-date').value || '2025-06-24',
-      docRef: docRefEl.value, displayedFrom: document.getElementById('mr-from').value || '2025-06-24',
+      id: MX.uid('mr'), meetingType: document.getElementById('mr-type').value, meetingDate: document.getElementById('mr-date').value || MX.today(),
+      docRef: docRefEl.value, displayedFrom: document.getElementById('mr-from').value || MX.today(),
     });
   });
   closeModal();
@@ -2606,7 +2686,7 @@ function submitQuotation(workItemId) {
   MX.set(s => {
     const wi = s.workItems.find(w => w.id === workItemId);
     if (!wi) return;
-    wi.quotations.push({ id: MX.uid('q'), vendorName: vendorEl.value, amount: Number(document.getElementById('q-amount').value) || 0, submittedDate: document.getElementById('q-date').value || '2025-06-24', status: document.getElementById('q-status').value });
+    wi.quotations.push({ id: MX.uid('q'), vendorName: vendorEl.value, amount: Number(document.getElementById('q-amount').value) || 0, submittedDate: document.getElementById('q-date').value || MX.today(), status: document.getElementById('q-status').value });
   });
   closeModal();
   MXUtil.toast('Quotation added', 'success');
@@ -2648,7 +2728,7 @@ function submitCouncilMember() {
   MXUtil.clearFieldError(nameEl);
   if (!MXUtil.validRequired(nameEl.value)) { MXUtil.showFieldError(nameEl, 'Name required'); return; }
   MX.set(s => {
-    s.councilMembers.push({ id: MX.uid('cm'), name: nameEl.value, role: document.getElementById('cm-role').value, unit: document.getElementById('cm-unit').value, termStart: document.getElementById('cm-start').value || '2025-06-24', termEnd: document.getElementById('cm-end').value || '' });
+    s.councilMembers.push({ id: MX.uid('cm'), name: nameEl.value, role: document.getElementById('cm-role').value, unit: document.getElementById('cm-unit').value, termStart: document.getElementById('cm-start').value || MX.today(), termEnd: document.getElementById('cm-end').value || '' });
   });
   closeModal();
   MXUtil.toast('Council member added', 'success');
@@ -2657,13 +2737,13 @@ function submitCouncilMember() {
 
 function daysSinceLastAGM() {
   const s = MX.get();
-  return Math.round((new Date('2025-06-24') - new Date(s.governance.lastAGMDate)) / 86400000);
+  return Math.round((new Date(MX.today()) - new Date(s.governance.lastAGMDate)) / 86400000);
 }
 function daysToAGMDeadline() {
   const s = MX.get();
   const deadline = new Date(s.governance.lastAGMDate);
   deadline.setMonth(deadline.getMonth() + 15);
-  return Math.round((deadline - new Date('2025-06-24')) / 86400000);
+  return Math.round((deadline - new Date(MX.today())) / 86400000);
 }
 function renderGovernance() {
   const kpiBox = document.getElementById('gov-kpis');
@@ -2754,17 +2834,32 @@ function exportCurrentReportCSV() {
 let maActiveIntentId = null;
 let maSandboxStreamConnected = false;
 
+/* Which unit and period the payments page is collecting for: the unit picked in the list,
+   for the current month. */
+function maPaySelection() {
+  const s = MX.get();
+  const sel = document.getElementById('ma-pay-unit');
+  const u = s.units.find(x => x.unit === (sel && sel.value)) || s.units[0];
+  const t = MX.today(), mi = Number(t.slice(5, 7)) - 1;
+  const long = new Date(t + 'T00:00:00Z').toLocaleString('en-SG', { month: 'long', timeZone: 'UTC' });
+  return { unit: u ? u.unit : '', amount: u ? Number(u.monthlyFee) || 0 : 0, period: `${MONTH_ABBR[mi]} ${t.slice(0, 4)}`, periodLong: `${long} ${t.slice(0, 4)}`, tag: MONTH_ABBR[mi].toUpperCase() + t.slice(2, 4) };
+}
 function renderPaymentsPage() {
   const qrBox = document.getElementById('ma-paynow-qr');
   if (!qrBox) return;
   const s = MX.get();
   const pn = s.paynow;
-  const ref = `${pn.refPrefix}-0214-JUN25`;
+  const pay = maPaySelection();
+  const sel = document.getElementById('ma-pay-unit');
+  sel.innerHTML = s.units.map(u => `<option ${u.unit === pay.unit ? 'selected' : ''}>${u.unit}</option>`).join('') || '<option>No units yet</option>';
+  document.getElementById('ma-pay-label').textContent = pay.unit ? `Unit ${pay.unit} · ${pay.periodLong}` : 'Add units under Owners & Tenants first';
+  document.getElementById('ma-pay-amount').textContent = '$' + pay.amount.toFixed(2);
+  const ref = `${pn.refPrefix}-${pay.unit.replace(/[^0-9]/g, '')}-${pay.tag}`;
   if (pn.mode === 'uploaded' && pn.uploadedQrDataUrl) {
     qrBox.innerHTML = `<img src="${pn.uploadedQrDataUrl}" alt="Uploaded PayNow QR" style="width:130px;height:130px;object-fit:contain">`;
     document.getElementById('ma-paynow-meta').innerHTML = `<div style="font-size:11px;color:#666;margin-top:3px">Reference: ${ref} <span style="color:#999">(quote this in your transfer)</span></div>`;
   } else {
-    const payload = MXUtil.buildPayNowPayload(pn.uen, 850, ref);
+    const payload = MXUtil.buildPayNowPayload(pn.uen, pay.amount, ref);
     qrBox.innerHTML = MXUtil.renderQR(payload, 130);
     document.getElementById('ma-paynow-meta').innerHTML = `<div style="font-size:12px;font-weight:600;color:#333">UEN: ${pn.uen}</div><div style="font-size:11px;color:#666;margin-top:3px">Reference: ${ref}</div>`;
   }
@@ -2806,7 +2901,9 @@ async function generateDynamicQRForUnit() {
     return;
   }
   try {
-    const intent = await MXPayNowSandbox.createIntent({ unit: '#02-14', period: 'Jun 2025', amount: 850 });
+    const pay = maPaySelection();
+    if (!pay.unit || !(pay.amount > 0)) { MXUtil.toast('Choose a unit that has a monthly fee set', 'error'); return; }
+    const intent = await MXPayNowSandbox.createIntent({ unit: pay.unit, period: pay.period, amount: pay.amount });
     maActiveIntentId = intent.id;
     document.getElementById('ma-paynow-qr').innerHTML = MXUtil.renderQR(intent.qrPayload, 130);
     document.getElementById('ma-paynow-meta').innerHTML = `<div style="font-size:12px;font-weight:600;color:#333">Dynamic QR (sandbox)</div><div style="font-size:11px;color:#666;margin-top:3px">Reference: ${intent.reference}</div>`;
@@ -2833,6 +2930,7 @@ function showMaLiveStatus(intent) {
 }
 
 function recordSandboxPaymentInLocalState(intent) {
+  if (MX.remote) { MX.refresh(); return; }
   MX.set(s => {
     s.payments.unshift({
       unit: intent.unit, date: new Date(intent.paidAt || Date.now()).toLocaleDateString('en-SG', { day: 'numeric', month: 'short' }),
@@ -2890,6 +2988,7 @@ function handlePaynowUpload(evt) {
    of scope for this demo, see CLAUDE.md notes)
    ════════════════════════════════════════════════════════════════ */
 function openPropertySwitchModal() {
+  if (MX.remote) return openRemotePropertySwitch();
   const s = MX.get();
   const ma = s.platform.maCompanies.find(m => m.id === s.platform.currentMACompanyId);
   const props = s.platform.properties.filter(p => ma.propertyIds.includes(p.id));
@@ -2919,6 +3018,7 @@ function setActiveProperty(id) {
 function renderPropertySelectorLabel() {
   const s = MX.get();
   const prop = s.platform.properties.find(p => p.id === s.platform.currentPropertyId) || s.platform.properties[0];
+  if (!prop) return;
   const nameEl = document.getElementById('prop-selector-name');
   const unitsEl = document.getElementById('prop-selector-units');
   if (nameEl) nameEl.textContent = prop.name;
@@ -3047,6 +3147,8 @@ function renderBlueGraphDashboard() {
     <div class="kpi"><div class="kpi-label">Total units managed</div><div class="kpi-value">${totalUnits.toLocaleString()}</div></div>
     <div class="kpi"><div class="kpi-label">Active MAs</div><div class="kpi-value">${s.platform.maCompanies.filter(m => m.status === 'Active').length}</div></div>
   `;
+  const addBtn = document.getElementById('bg-add-ma-btn');
+  if (addBtn) addBtn.style.display = MX.remote ? '' : 'none';
   const listBox = document.getElementById('bg-ma-list');
   listBox.innerHTML = s.platform.maCompanies.map(ma => {
     const props = s.platform.properties.filter(p => ma.propertyIds.includes(p.id));
@@ -3060,7 +3162,11 @@ function renderBlueGraphDashboard() {
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0">
         ${['residents','operations','governance','finance'].map(k => `<span class="badge ${ma.modulesEnabled[k] ? 'b-teal' : 'b-gray'}" style="cursor:pointer" onclick="toggleMaModule('${ma.id}','${k}')">${k} ${ma.modulesEnabled[k] ? 'ON' : 'OFF'}</span>`).join('')}
       </div>
-      <button class="btn btn-sm" onclick="viewMaCompanyProperties('${ma.id}')"><i class="ti ti-building-community"></i> View properties</button>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn btn-sm" onclick="viewMaCompanyProperties('${ma.id}')"><i class="ti ti-building-community"></i> View properties</button>
+        ${MX.remote ? `<button class="btn btn-sm" onclick="openAccountsModal('ma','${ma.id}')"><i class="ti ti-users"></i> Admin sign-ins</button>
+        <button class="btn btn-sm ${ma.status === 'Active' ? 'btn-danger' : 'btn-success'}" onclick="toggleMaStatus('${ma.id}')">${ma.status === 'Active' ? 'Suspend' : 'Reactivate'}</button>` : ''}
+      </div>
     </div>`;
   }).join('');
 }
@@ -3094,6 +3200,8 @@ function renderMaCompanyDashboard() {
   const s = MX.get();
   const ma = s.platform.maCompanies.find(m => m.id === s.platform.currentMACompanyId);
   if (!ma) return;
+  document.getElementById('ma-dash-title').textContent = `${ma.name} — company settings`;
+  document.getElementById('ma-add-prop-btn').style.display = MX.remote ? '' : 'none';
   document.getElementById('ma-name-input').value = ma.name;
   document.getElementById('ma-email-input').value = ma.contactEmail;
   document.getElementById('ma-logo-preview').innerHTML = ma.logoDataUrl
@@ -3103,12 +3211,14 @@ function renderMaCompanyDashboard() {
   toggleBox.innerHTML = ['residents','operations','governance','finance'].map(k => `
     <div class="stat-row">
       <span style="text-transform:capitalize">${k}</span>
-      <button class="btn btn-sm ${ma.modulesEnabled[k] ? 'btn-success' : ''}" onclick="toggleMaModule('${ma.id}','${k}'); renderMaCompanyDashboard();">${ma.modulesEnabled[k] ? 'Enabled' : 'Disabled'}</button>
+      ${MX.remote ? `<span class="badge ${ma.modulesEnabled[k] ? 'b-teal' : 'b-gray'}">${ma.modulesEnabled[k] ? 'Switched on by BluGraph' : 'Switched off by BluGraph'}</span>`
+        : `<button class="btn btn-sm ${ma.modulesEnabled[k] ? 'btn-success' : ''}" onclick="toggleMaModule('${ma.id}','${k}'); renderMaCompanyDashboard();">${ma.modulesEnabled[k] ? 'Enabled' : 'Disabled'}</button>`}
     </div>`).join('');
   const props = s.platform.properties.filter(p => ma.propertyIds.includes(p.id));
   document.getElementById('ma-properties-tbody').innerHTML = props.map(p => `
-    <tr><td>${p.name}</td><td>${p.address}</td><td>${p.units}</td><td><span class="badge b-green">${p.status}</span></td></tr>
-  `).join('');
+    <tr><td>${p.name}</td><td>${p.address}</td><td>${p.units}</td><td><span class="badge b-green">${p.status}</span></td>
+      <td style="display:flex;gap:6px">${MX.remote ? `<button class="btn btn-sm btn-primary" onclick="setRemoteProperty('${p.id}')">Open</button><button class="btn btn-sm" onclick="openAccountsModal('property','${p.id}')"><i class="ti ti-users"></i> Managers</button>` : ''}</td></tr>
+  `).join('') || `<tr><td colspan="5">${emptyState('ti-building-community', 'No properties yet', MX.remote ? 'Add your first property to start.' : '')}</td></tr>`;
 }
 function saveMaCompanyDetails() {
   const name = document.getElementById('ma-name-input').value.trim();
@@ -3205,7 +3315,7 @@ function renderPage(id) {
   if (id === 'minutes') renderMinutes();
   if (id === 'quotations') renderQuotations();
   if (id === 'council') renderCouncil();
-  if (id === 'settings') { renderSettingsPage(); renderPropertySettings(); }
+  if (id === 'settings') { renderSettingsPage(); renderPropertySettings(); renderSignins(); }
   if (id === 'bg-dashboard') renderBlueGraphDashboard();
   if (id === 'ma-dashboard') renderMaCompanyDashboard();
 }
@@ -3214,9 +3324,196 @@ function renderAll() {
   renderPage(cur);
   renderPropertySelectorLabel();
 }
-renderAll();
+
+/* ════════════════════════════════════════════════════════════════
+   Accounts (server only): each level creates the sign-ins for the level below it.
+   BluGraph → managing agent admins → property managers → residents and security staff.
+   A new sign-in gets a password that works once; the person sets their own at first sign-in.
+   ════════════════════════════════════════════════════════════════ */
+const ACCOUNT_KINDS = {
+  ma: { role: 'ma_admin', title: 'Managing agent admin sign-ins', who: 'the managing agent\'s admin', scope: (u, id) => u.role === 'ma_admin' && u.maId === id, extra: id => ({ maId: id }) },
+  property: { role: 'property_manager', title: 'Property manager sign-ins', who: 'the property manager', scope: (u, id) => u.role === 'property_manager' && u.propertyId === id, extra: id => ({ propertyId: id }) },
+};
+function showOneTimePassword(account, who) {
+  openModal('Sign-in ready', `
+    <p style="color:var(--mx-secondary);font-size:12.5px;margin-bottom:12px">Pass these to ${who}. The password works once: they choose their own when they first sign in. It is not shown again.</p>
+    <div class="stat-row"><span style="color:var(--mx-secondary)">Sign-in name</span><strong class="mono" style="color:var(--mx-white)">${account.username}</strong></div>
+    <div class="stat-row"><span style="color:var(--mx-secondary)">One-time password</span><strong class="mono" style="color:var(--mx-teal);font-size:15px">${account.oneTimePassword}</strong></div>
+    <button class="btn btn-primary" style="width:100%;justify-content:center;margin-top:14px" onclick="closeModal()">Done</button>`);
+}
+function accountRow(u, back) {
+  const status = !u.active ? '<span class="badge b-red">Switched off</span>' : u.waitingFirstSignIn ? '<span class="badge b-amber">Not signed in yet</span>' : '<span class="badge b-green">Active</span>';
+  return `<tr><td>${u.displayName}</td><td class="mono" style="font-size:12px">${u.username}</td><td>${u.roleLabel}</td><td>${u.unit || '—'}</td><td>${status}</td>
+    <td style="display:flex;gap:6px"><button class="btn btn-sm" onclick="resetAccountPassword(${u.id},'${back}')">New password</button>
+    <button class="btn btn-sm ${u.active ? 'btn-danger' : 'btn-success'}" onclick="setAccountActive(${u.id},${!u.active},'${back}')">${u.active ? 'Switch off' : 'Switch on'}</button></td></tr>`;
+}
+async function openAccountsModal(kind, id) {
+  const k = ACCOUNT_KINDS[kind];
+  try {
+    const users = (await MX.api('GET', '/api/users')).users.filter(u => k.scope(u, id));
+    openModal(k.title, `
+      <div class="tbl-wrap" style="margin-bottom:14px"><table>
+        <thead><tr><th>Name</th><th>Sign-in name</th><th>Kind</th><th>Unit</th><th>Status</th><th></th></tr></thead>
+        <tbody>${users.map(u => accountRow(u, kind + ':' + id)).join('') || `<tr><td colspan="6">${emptyState('ti-users', 'No sign-ins yet', '')}</td></tr>`}</tbody>
+      </table></div>
+      <div class="grid2">
+        <div class="form-row"><label class="form-label">Person's name</label><input class="inp" id="acct-name" placeholder="e.g. Tan Mei Ling"></div>
+        <div class="form-row"><label class="form-label">Sign-in name</label><input class="inp" id="acct-username" placeholder="e.g. meiling.tan" autocapitalize="none"></div>
+      </div>
+      <button class="btn btn-primary" style="width:100%;justify-content:center" onclick="submitAccount('${kind}','${id}')"><i class="ti ti-plus"></i> Create sign-in</button>`);
+  } catch (e) { MXUtil.toast(e.message, 'error'); }
+}
+async function submitAccount(kind, id) {
+  const k = ACCOUNT_KINDS[kind];
+  try {
+    const out = await MX.api('POST', '/api/users', { role: k.role, username: document.getElementById('acct-username').value, displayName: document.getElementById('acct-name').value, ...k.extra(id) });
+    showOneTimePassword(out.account, k.who);
+  } catch (e) { MXUtil.toast(e.message, 'error'); }
+}
+function reopenAccounts(back) {
+  if (back === 'signins') return renderSignins();
+  const [kind, id] = back.split(':');
+  return openAccountsModal(kind, id);
+}
+async function resetAccountPassword(userId, back) {
+  if (!confirm('Give this person a new one-time password? Their current password stops working and they are signed out.')) return;
+  try { showOneTimePassword((await MX.api('POST', `/api/users/${userId}/reset`, {})).account, 'them'); if (back === 'signins') renderSignins(); }
+  catch (e) { MXUtil.toast(e.message, 'error'); }
+}
+async function setAccountActive(userId, active, back) {
+  try { await MX.api('POST', `/api/users/${userId}/active`, { active }); MXUtil.toast(active ? 'Sign-in switched on' : 'Sign-in switched off', 'success'); reopenAccounts(back); }
+  catch (e) { MXUtil.toast(e.message, 'error'); }
+}
+function openAddMaModal() {
+  openModal('Add managing agent', `
+    <div class="form-row"><label class="form-label">Company name</label><input class="inp" id="newma-name" placeholder="e.g. Frontline Property Management"></div>
+    <div class="form-row"><label class="form-label">Contact email</label><input class="inp" id="newma-email" placeholder="e.g. admin@frontline.sg"></div>
+    <div class="grid2">
+      <div class="form-row"><label class="form-label">Admin's name</label><input class="inp" id="newma-admin" placeholder="e.g. Tan Mei Ling"></div>
+      <div class="form-row"><label class="form-label">Admin's sign-in name</label><input class="inp" id="newma-username" placeholder="e.g. frontline.admin" autocapitalize="none"></div>
+    </div>
+    <button class="btn btn-primary" style="width:100%;justify-content:center" onclick="submitAddMa()"><i class="ti ti-plus"></i> Add managing agent</button>`);
+}
+async function submitAddMa() {
+  try {
+    const out = await MX.api('POST', '/api/ma', { name: document.getElementById('newma-name').value, contactEmail: document.getElementById('newma-email').value, adminName: document.getElementById('newma-admin').value, adminUsername: document.getElementById('newma-username').value });
+    await MX.refresh();
+    showOneTimePassword(out.account, 'the managing agent\'s admin');
+  } catch (e) { MXUtil.toast(e.message, 'error'); }
+}
+function toggleMaStatus(maId) {
+  const ma = MX.get().platform.maCompanies.find(m => m.id === maId);
+  if (!ma) return;
+  if (ma.status === 'Active' && !confirm(`Suspend ${ma.name}? Nobody from this managing agent or its properties will be able to sign in until you reactivate it.`)) return;
+  MX.set(s => { const m = s.platform.maCompanies.find(x => x.id === maId); m.status = m.status === 'Active' ? 'Suspended' : 'Active'; });
+  MXUtil.toast('Managing agent updated', 'success');
+  renderBlueGraphDashboard();
+}
+function openAddPropertyModal() {
+  openModal('Add property', `
+    <div class="form-row"><label class="form-label">Property name</label><input class="inp" id="newprop-name" placeholder="e.g. Marina Breeze Residences"></div>
+    <div class="form-row"><label class="form-label">Address</label><input class="inp" id="newprop-address" placeholder="e.g. Marina Bay, SG"></div>
+    <div class="form-row"><label class="form-label">Number of units</label><input class="inp" id="newprop-units" type="number" min="0" placeholder="e.g. 188"></div>
+    <button class="btn btn-primary" style="width:100%;justify-content:center" onclick="submitAddProperty()"><i class="ti ti-plus"></i> Add property</button>`);
+}
+async function submitAddProperty() {
+  try {
+    await MX.api('POST', '/api/properties', { name: document.getElementById('newprop-name').value, address: document.getElementById('newprop-address').value, units: document.getElementById('newprop-units').value });
+    await MX.refresh();
+    closeModal();
+    MXUtil.toast('Property added. Next, create its property manager under "Managers".', 'success');
+  } catch (e) { MXUtil.toast(e.message, 'error'); }
+}
+async function setRemoteProperty(id) {
+  try { await MX.api('POST', '/api/session/property', { propertyId: id }); sessionStorage.setItem('managex_open_property', '1'); location.reload(); }
+  catch (e) { MXUtil.toast(e.message, 'error'); }
+}
+function openRemotePropertySwitch() {
+  if (MX.user.role !== 'ma_admin') return;
+  const s = MX.get();
+  openModal('Switch property', s.platform.properties.map(p => `
+    <div class="stat-row" style="cursor:pointer" onclick="setRemoteProperty('${p.id}')">
+      <div><div style="font-weight:500">${p.name}</div><div style="font-size:11px;color:var(--mx-muted)">${p.address} · ${p.units} units</div></div>
+      ${p.id === s.platform.currentPropertyId ? '<span class="badge b-green">Open</span>' : '<button class="btn btn-sm">Open</button>'}
+    </div>`).join(''));
+}
+async function renderSignins() {
+  const card = document.getElementById('signins-card');
+  if (!card) return;
+  const show = MX.remote && (MX.user.role === 'property_manager' || MX.user.role === 'ma_admin');
+  card.style.display = show ? '' : 'none';
+  if (!show) return;
+  try {
+    const propertyId = MX.get().platform.currentPropertyId;
+    const users = (await MX.api('GET', '/api/users')).users.filter(u => u.propertyId === propertyId && (u.role === 'resident' || u.role === 'security'));
+    document.getElementById('signins-tbody').innerHTML = users.map(u => accountRow(u, 'signins')).join('') || `<tr><td colspan="6">${emptyState('ti-users', 'No resident or security sign-ins yet', '')}</td></tr>`;
+  } catch (e) { MXUtil.toast(e.message, 'error'); }
+}
+function openAddSigninModal(role) {
+  const units = MX.get().units;
+  if (role === 'resident' && !units.length) { MXUtil.toast('Add the unit under Owners & Tenants first', 'error'); return; }
+  openModal(role === 'resident' ? 'Add resident sign-in' : 'Add security staff sign-in', `
+    ${role === 'resident' ? `<div class="form-row"><label class="form-label">Unit</label><select class="inp" id="signin-unit" onchange="document.getElementById('signin-name').value = this.selectedOptions[0].dataset.owner">${units.map(u => `<option data-owner="${u.owner}">${u.unit}</option>`).join('')}</select></div>` : ''}
+    <div class="form-row"><label class="form-label">Person's name</label><input class="inp" id="signin-name" value="${role === 'resident' ? units[0].owner : ''}"></div>
+    <div class="form-row"><label class="form-label">Sign-in name</label><input class="inp" id="signin-username" placeholder="e.g. rajesh.kumar" autocapitalize="none"></div>
+    <button class="btn btn-primary" style="width:100%;justify-content:center" onclick="submitSignin('${role}')"><i class="ti ti-plus"></i> Create sign-in</button>`);
+}
+async function submitSignin(role) {
+  try {
+    const unitEl = document.getElementById('signin-unit');
+    const out = await MX.api('POST', '/api/users', { role, propertyId: MX.get().platform.currentPropertyId, unit: unitEl ? unitEl.value : null, username: document.getElementById('signin-username').value, displayName: document.getElementById('signin-name').value });
+    showOneTimePassword(out.account, role === 'resident' ? 'the resident' : 'the security officer');
+    renderSignins();
+  } catch (e) { MXUtil.toast(e.message, 'error'); }
+}
+function openChangePasswordModal() {
+  openModal('Change password', `
+    <div class="form-row"><label class="form-label">Current password</label><input class="inp" id="pw-current" type="password" autocomplete="current-password"></div>
+    <div class="form-row"><label class="form-label">New password (at least 10 characters)</label><input class="inp" id="pw-new" type="password" autocomplete="new-password"></div>
+    <button class="btn btn-primary" style="width:100%;justify-content:center" onclick="submitChangePassword()">Save new password</button>`);
+}
+async function submitChangePassword() {
+  try {
+    await MX.api('POST', '/api/password', { currentPassword: document.getElementById('pw-current').value, newPassword: document.getElementById('pw-new').value });
+    closeModal(); MXUtil.toast('Password changed', 'success');
+  } catch (e) { MXUtil.toast(e.message, 'error'); }
+}
+async function signOut() {
+  try { await MX.api('POST', '/api/logout', {}); } catch (e) { /* signed out already */ }
+  location.href = '/login.html';
+}
+
+/* Fit the page to the signed-in account. Runs once, on the server only. */
+function applyAccountView() {
+  const role = MX.user.role;
+  const pf = MX.get().platform;
+  document.getElementById('account-name').textContent = `${MX.user.displayName} · ${({ super_admin: 'BluGraph', ma_admin: 'Managing agent', property_manager: 'Property manager', security: 'Security' })[role]}`;
+  document.getElementById('account-actions').style.display = '';
+  document.getElementById('demo-data-card').style.display = 'none';
+  const sw = document.getElementById('role-switcher');
+  if (role === 'ma_admin') {
+    const ma = pf.maCompanies[0];
+    sw.innerHTML = `<option value="ma">${ma ? ma.name : 'Managing agent'}</option>` + (pf.currentPropertyId ? '<option value="property">Property office</option>' : '');
+  } else document.getElementById('role-switch-row').style.display = 'none';
+  if (role !== 'ma_admin') { const ps = document.getElementById('property-selector'); ps.onclick = null; ps.style.cursor = 'default'; ps.removeAttribute('title'); }
+  const startInProperty = role === 'ma_admin' && pf.currentPropertyId && sessionStorage.getItem('managex_open_property');
+  sessionStorage.removeItem('managex_open_property');
+  switchRole(startInProperty ? 'property' : currentRole);
+  renderPropertySelectorLabel();
+  if (role === 'ma_admin') sw.value = currentRole;
+  document.getElementById('nav-settings-item').style.display = (currentRole === 'property' && role !== 'security') ? '' : 'none';
+  sw.addEventListener('change', () => { document.getElementById('nav-settings-item').style.display = currentRole === 'property' ? '' : 'none'; });
+  // Someone else's change has arrived: redraw, unless this person is in the middle of typing on the page.
+  MX.onRemoteChange(() => {
+    const el = document.activeElement;
+    if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && el.closest('.page')) { renderNav(); return; }
+    renderAll();
+  });
+}
+if (MX.remote) applyAccountView(); else renderAll();
 
 function checkContractRenewalToast() {
+  if (currentRole !== 'property' || (MX.remote && MX.user.role === 'security')) return;
   if (sessionStorage.getItem('managex_contract_toast_shown')) return;
   const s = MX.get();
   const expiringSoon = s.vendors.some(v => { const d = daysUntil(v.contractExpiry); return d >= 0 && d <= 30; });
