@@ -9,13 +9,14 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
 <script src="assets/boot.js"></script>
-<script src="assets/strata-core.js?v=9"></script>
-<script src="assets/app-state.js?v=9"></script>
-<script src="assets/app-utils.js?v=9"></script>
-<script src="assets/paynow-sandbox.js?v=9"></script>
-<script src="assets/strata.js?v=9"></script>
-<script src="assets/ops.js?v=9"></script>
-<script src="assets/finance.js?v=9"></script>
+<script src="assets/strata-core.js?v=10"></script>
+<script src="assets/app-state.js?v=10"></script>
+<script src="assets/app-utils.js?v=10"></script>
+<script src="assets/paynow-sandbox.js?v=10"></script>
+<script src="assets/strata.js?v=10"></script>
+<script src="assets/ops.js?v=10"></script>
+<script src="assets/finance.js?v=10"></script>
+<script src="assets/doors.js?v=10"></script>
 <style>
 :root {
   --mx-black: #0D0F12;
@@ -1334,6 +1335,10 @@ select.inp { cursor: pointer; }
       <button class="btn btn-sm btn-primary" onclick="openMeetingModal()"><i class="ti ti-plus" aria-hidden="true"></i> Call a meeting</button></div>
     <div id="meetings-root"></div>
   </div>
+  <div class="page" id="page-doors">
+    <div class="section-hdr"><div class="section-hdr-title">Door stations and face entry</div></div>
+    <div id="doors-root"></div>
+  </div>
   <div class="page" id="page-moves">
     <div class="section-hdr"><div class="section-hdr-title">Moving in and out</div>
       <button class="btn btn-sm btn-primary" onclick="openMoveModal()"><i class="ti ti-plus" aria-hidden="true"></i> Record a move</button></div>
@@ -1436,6 +1441,7 @@ const NAV = [
   {group:"Operations", items:[
     {id:"access", icon:"ti-shield-lock", label:"Access Control"},
     {id:"security", icon:"ti-shield-check", label:"Security Dashboard"},
+    {id:"doors", icon:"ti-device-tablet", label:"Door Stations"},
     {id:"facilities", icon:"ti-building-community", label:"Facilities"},
     {id:"maintenance", icon:"ti-tool", label:"Maintenance", badgeKey:"maintenanceOpen"},
     {id:"planned", icon:"ti-calendar-repeat", label:"Planned Maintenance", badgeKey:"plannedOverdue"},
@@ -1494,7 +1500,7 @@ const TITLES = {
   quotations:"Quotation / Tender Tracker", council:"Council Members Registry",
   security:"Security Dashboard", renovations:"Renovation Requests",
   feedback:"Resident Feedback",
-  moves:"Move In / Out", banking:"Bank Matching", deposits:"Deposits", planned:"Planned Maintenance",
+  doors:"Door Stations", moves:"Move In / Out", banking:"Bank Matching", deposits:"Deposits", planned:"Planned Maintenance",
   budget:"Budget", auditpack:"Audit Pack", einvoice:"InvoiceNow",
   ledger:"Strata Ledger", arrears:"Arrears", meetings:"AGM / EGM", compliance:"Statutory Calendar",
   "bg-dashboard":"BluGraph — Super Admin", "ma-dashboard":"MA Company Settings",
@@ -3418,6 +3424,7 @@ function renderPage(id) {
   if (id === 'quotations') renderQuotations();
   if (id === 'council') renderCouncil();
   if (id === 'settings') { renderSettingsPage(); renderPropertySettings(); renderSignins(); renderPrivacy(); renderBlocks(); }
+  if (id === 'doors') renderDoors();
   if (id === 'moves') renderMoves();
   if (id === 'budget') renderBudget();
   if (id === 'auditpack') renderAuditPack();

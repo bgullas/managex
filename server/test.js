@@ -260,6 +260,59 @@ async function save(c, mutate) {
     await save(pm, s => { s.units[0].block = 'Tower A'; s.announcements.push({ id: 'a-b', title: 'Tower B lift', audience: 'Tower B' }, { id: 'a-a', title: 'Tower A lift', audience: 'Tower A' }); });
     assert.deepStrictEqual((await state(rita)).state.announcements.map(x => x.id).sort(), ['a-a', 'a1']);
 
+    // Door station: its own key, face enrolment with consent and approval, calls and the lock.
+    r = await pm('POST', '/api/doors', { name: 'Main lobby' });
+    assert.strictEqual(r.status, 201, r.text);
+    const doorId = r.json.id, dev = { Authorization: 'Bearer ' + r.json.key };
+    assert.strictEqual((await anon('GET', '/api/door/v1/hello', undefined, { Authorization: 'Bearer mxd_wrong' })).status, 401);
+    assert.strictEqual((await anon('GET', '/api/doors')).status, 401);
+    assert.strictEqual((await rita('POST', '/api/doors', { name: 'Mine' })).status, 404, 'a resident cannot add a door station');
+    r = await anon('GET', '/api/door/v1/hello', undefined, dev);
+    assert.deepStrictEqual(r.json.units.map(u => u.unit), ['#03-01', '#03-02']);
+    assert.ok(!JSON.stringify(r.json).includes('Rita'), 'the door tablet is given unit numbers, not names');
+    const photo = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==';
+    assert.strictEqual((await rita('POST', '/api/face', { photo, consent: false })).status, 400, 'no consent, no enrolment');
+    assert.strictEqual((await rita('POST', '/api/face', { photo: 'data:text/html;base64,PHNjcmlwdD4=', consent: true })).status, 400);
+    assert.strictEqual((await rita('POST', '/api/face', { photo, consent: true })).status, 201);
+    assert.strictEqual((await anon('GET', '/api/door/v1/faces', undefined, dev)).json.faces.length, 0, 'nothing reaches the door before the office approves');
+    assert.strictEqual((await guard('GET', '/api/doors')).json.faces.length, 0, 'security does not see face photos');
+    r = await pm('GET', '/api/doors');
+    assert.strictEqual(r.json.faces[0].status, 'Pending review');
+    const faceId = r.json.faces[0].id;
+    assert.strictEqual((await rita('POST', `/api/faces/${faceId}/decide`, { decision: 'approve' })).status, 404, 'a resident cannot approve their own face');
+    assert.strictEqual((await pm('POST', `/api/faces/${faceId}/decide`, { decision: 'approve' })).status, 200);
+    r = await anon('GET', '/api/door/v1/faces', undefined, dev);
+    assert.deepStrictEqual(r.json.faces.map(f => [f.unit, f.status, f.photo]), [['#03-01', 'active', photo]]);
+    assert.strictEqual((await anon('POST', '/api/door/v1/events', { type: 'face_match', faceId }, dev)).json.known, true);
+    assert.strictEqual((await anon('POST', '/api/door/v1/events', { type: 'face_match', faceId: 'fc-nope' }, dev)).json.known, false);
+    b = await state(pm);
+    assert.deepStrictEqual(b.state.accessLog.slice(0, 2).map(l => l.outcome), ['Denied', 'Granted']);
+    // A call: only the dialled unit's resident can answer and open the door.
+    assert.strictEqual((await anon('POST', '/api/door/v1/calls', { unit: '#99-99' }, dev)).status, 404);
+    r = await anon('POST', '/api/door/v1/calls', { unit: '#03-01' }, dev);
+    const callId = r.json.id;
+    assert.strictEqual((await guard('POST', `/api/calls/${callId}/answer`, {})).status, 404);
+    assert.strictEqual((await rita('POST', `/api/calls/${callId}/unlock`, {})).status, 403, 'answer before opening the door');
+    assert.strictEqual((await rita('POST', `/api/calls/${callId}/answer`, {})).status, 200);
+    assert.strictEqual((await rita('POST', `/api/calls/${callId}/answer`, {})).status, 409);
+    assert.strictEqual((await rita('POST', `/api/calls/${callId}/signal`, { data: { sdp: { type: 'answer', sdp: 'x' } } })).status, 200);
+    assert.strictEqual((await anon('GET', '/api/door/v1/commands?wait=0', undefined, dev)).json.commands.length, 0);
+    assert.strictEqual((await rita('POST', `/api/calls/${callId}/unlock`, {})).status, 200);
+    r = await anon('GET', '/api/door/v1/commands?wait=0', undefined, dev);
+    assert.deepStrictEqual(r.json.commands.map(c => c.action), ['unlock']);
+    assert.strictEqual((await anon('GET', '/api/door/v1/commands?wait=0', undefined, dev)).json.commands.length, 0, 'an unlock is delivered once');
+    assert.strictEqual((await anon('POST', `/api/door/v1/calls/${callId}/end`, {}, dev)).status, 200);
+    assert.strictEqual((await rita('POST', `/api/calls/${callId}/unlock`, {})).status, 404, 'no opening the door after the call has ended');
+    assert.strictEqual((await guard('POST', `/api/doors/${doorId}/unlock`, {})).status, 404);
+    assert.strictEqual((await pm('POST', `/api/doors/${doorId}/unlock`, {})).status, 200);
+    assert.strictEqual((await anon('GET', '/api/door/v1/commands?wait=0', undefined, dev)).json.commands.length, 1);
+    // Withdrawing consent deletes the photo and tells the door to forget it.
+    assert.strictEqual((await rita('DELETE', '/api/face')).status, 200);
+    r = await anon('GET', '/api/door/v1/faces', undefined, dev);
+    assert.deepStrictEqual(r.json.faces.map(f => [f.status, f.photo]), [['removed', null]]);
+    assert.strictEqual((await anon('POST', '/api/door/v1/events', { type: 'face_match', faceId }, dev)).json.known, false);
+    assert.strictEqual((await rita('GET', '/api/face')).json.face, null);
+
     // The sample property belongs to the other company and has its dated sample data moved to today.
     const fr = await signIn('frontline.admin', frontPw, 'frontline-admin-pass');
     b = await state(fr);

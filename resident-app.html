@@ -14,10 +14,11 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
 <script src="assets/boot.js"></script>
-<script src="assets/strata-core.js?v=9"></script>
-<script src="assets/app-state.js?v=9"></script>
-<script src="assets/app-utils.js?v=9"></script>
-<script src="assets/paynow-sandbox.js?v=9"></script>
+<script src="assets/strata-core.js?v=10"></script>
+<script src="assets/app-state.js?v=10"></script>
+<script src="assets/app-utils.js?v=10"></script>
+<script src="assets/paynow-sandbox.js?v=10"></script>
+<script src="assets/resident-door.js?v=10"></script>
 <style>
 :root {
   --mx-bg: #0D0F12;
@@ -188,6 +189,23 @@ body {
 </style>
 </head>
 <body>
+<!-- A call from the door station covers the whole screen until it is answered or ends. -->
+<div id="call-overlay" style="display:none;position:fixed;inset:0;z-index:200;background:#0D0F12;flex-direction:column;align-items:center;justify-content:center;padding:calc(24px + env(safe-area-inset-top)) 22px calc(28px + env(safe-area-inset-bottom));gap:16px">
+  <div style="font-size:13px;color:#8B93A5;text-transform:uppercase;letter-spacing:.08em" id="call-state"></div>
+  <div style="font-size:24px;font-weight:600;color:#F4F7FF" id="call-from"></div>
+  <video id="call-video" autoplay playsinline style="display:none;width:100%;max-width:420px;aspect-ratio:4/3;background:#000;border-radius:16px;object-fit:cover"></video>
+  <div id="call-ringing" style="display:none;gap:14px;width:100%;max-width:420px;margin-top:20px">
+    <button onclick="endCallFromPhone()" style="flex:1;padding:18px;border:none;border-radius:14px;background:#E8455A;color:#fff;font-size:17px;font-weight:600;font-family:inherit">Decline</button>
+    <button onclick="answerCall()" style="flex:1;padding:18px;border:none;border-radius:14px;background:#00C9A7;color:#06241d;font-size:17px;font-weight:600;font-family:inherit">Answer</button>
+  </div>
+  <div id="call-live" style="display:none;flex-direction:column;gap:12px;width:100%;max-width:420px">
+    <button id="call-open-btn" onclick="openDoorFromCall()" style="padding:18px;border:none;border-radius:14px;background:#00C9A7;color:#06241d;font-size:18px;font-weight:600;font-family:inherit"><i class="ti ti-lock-open" aria-hidden="true"></i> Open door</button>
+    <div style="display:flex;gap:12px">
+      <button id="call-mute-btn" onclick="toggleMute()" style="flex:1;padding:15px;border:1px solid #2E3340;border-radius:14px;background:#22262E;color:#E8ECF4;font-size:15px;font-family:inherit">Mute</button>
+      <button onclick="endCallFromPhone()" style="flex:1;padding:15px;border:none;border-radius:14px;background:#E8455A;color:#fff;font-size:15px;font-weight:600;font-family:inherit">End call</button>
+    </div>
+  </div>
+</div>
 <div class="app-shell">
   <div class="status-bar">
     <span class="status-time">10:42</span>
@@ -226,6 +244,7 @@ body {
       </div>
       <div class="quick-actions" style="padding-top:0">
         <div class="qa" onclick="switchView('moving')"><div class="qa-icon qa-green"><i class="ti ti-truck" aria-hidden="true"></i></div><div class="qa-label">Moving in or out</div></div>
+        <div class="qa" onclick="switchView('face')"><div class="qa-icon qa-teal"><i class="ti ti-face-id" aria-hidden="true"></i></div><div class="qa-label">Face access</div></div>
       </div>
 
       <div class="section">
@@ -408,6 +427,17 @@ body {
           <button class="btn-secondary" style="margin-top:10px" onclick="residentSignOut()"><i class="ti ti-logout" aria-hidden="true"></i> Sign out</button>
         </div>
       </div>
+    </div>
+
+    <!-- FACE ACCESS -->
+    <div class="view" id="view-face">
+      <div class="app-header" style="padding-bottom:14px">
+        <div class="header-row">
+          <button onclick="switchView('home')" style="background:none;border:none;color:var(--mx-teal);font-size:14px;cursor:pointer;display:flex;align-items:center;gap:4px"><i class="ti ti-chevron-left" aria-hidden="true"></i> Back</button>
+        </div>
+        <div style="font-size:20px;font-weight:600;color:var(--mx-white);margin-top:6px">Face access</div>
+      </div>
+      <div class="section" id="face-root"></div>
     </div>
 
     <!-- MOVING IN OR OUT -->
@@ -623,7 +653,7 @@ body {
 const VIEW_NAV_MAP = {
   home:'bn-home', guests:'bn-guests', book:'bn-book', payment:'bn-payment', profile:'bn-profile',
   vehicles: null, renovation: null, feedback: null, services: null, updates: null,
-  notices: null, applications: null, vote: null, moving: null
+  notices: null, applications: null, vote: null, moving: null, face: null
 };
 
 // On the server the unit comes from the signed-in resident's account.
@@ -1231,6 +1261,7 @@ function renderView(id) {
   if (id === 'applications') renderApplicationsView();
   if (id === 'vote') renderVoteView();
   if (id === 'moving') renderMovingView();
+  if (id === 'face') renderFaceView();
 }
 
 /* ════════════════════════════════════════════════════════════════
@@ -1356,6 +1387,7 @@ async function residentSignOut() {
 }
 if (MX.remote) {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  listenForCalls();
   document.getElementById('rp-account').style.display = '';
   // No bank is connected, so a resident cannot declare their own fee paid on the server.
   const markBtn = document.getElementById('rs-mark-paid-btn');

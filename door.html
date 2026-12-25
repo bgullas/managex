@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
+<title>ManAgeX — Door station</title>
+<meta name="theme-color" content="#0D0F12">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  body { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; background: #0D0F12; color: #E8ECF4; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 18px; user-select: none; }
+  .panel { width: 100%; max-width: 460px; text-align: center; }
+  .where { font-size: 13px; color: #8B93A5; letter-spacing: .08em; text-transform: uppercase; }
+  h1 { font-size: 26px; font-weight: 600; color: #F4F7FF; margin: 4px 0 18px; }
+  .display { height: 76px; border: 1px solid #2E3340; border-radius: 14px; background: #1A1D23; display: flex; align-items: center; justify-content: center; font-size: 34px; letter-spacing: .12em; font-variant-numeric: tabular-nums; margin-bottom: 8px; }
+  .hint { min-height: 22px; font-size: 14px; color: #8B93A5; margin-bottom: 14px; }
+  .hint.bad { color: #ff8a98; }
+  .keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .key { height: 74px; border-radius: 14px; border: 1px solid #2E3340; background: #22262E; color: #F4F7FF; font-size: 28px; font-family: inherit; cursor: pointer; }
+  .key:active { background: #2E3340; }
+  .key.call { background: #00C9A7; border-color: #00C9A7; color: #06241d; font-size: 20px; font-weight: 600; }
+  .key.clear { font-size: 17px; color: #8B93A5; }
+  .choices { display: grid; gap: 10px; margin-bottom: 14px; }
+  .choice { padding: 16px; border-radius: 12px; border: 1px solid #2E3340; background: #22262E; color: #F4F7FF; font-size: 19px; font-family: inherit; cursor: pointer; }
+  video { width: 100%; aspect-ratio: 4 / 3; background: #000; border-radius: 14px; object-fit: cover; margin-bottom: 14px; transform: scaleX(-1); }
+  .status { font-size: 20px; margin-bottom: 16px; }
+  .big { padding: 18px; width: 100%; border: none; border-radius: 14px; font-size: 19px; font-weight: 600; font-family: inherit; cursor: pointer; }
+  .end { background: #E8455A; color: #fff; }
+  .unlocked { position: fixed; inset: 0; background: #0b7a4b; display: none; align-items: center; justify-content: center; flex-direction: column; gap: 10px; font-size: 34px; font-weight: 700; z-index: 10; }
+  .unlocked small { font-size: 17px; font-weight: 400; opacity: .9; }
+  input { width: 100%; padding: 14px; border-radius: 10px; border: 1px solid #2E3340; background: #22262E; color: #E8ECF4; font-size: 15px; margin: 12px 0; }
+  .demo { margin-top: 22px; padding-top: 14px; border-top: 1px dashed #2E3340; font-size: 12px; color: #5A6070; }
+  .demo button { margin-top: 8px; padding: 9px 14px; border-radius: 8px; border: 1px solid #2E3340; background: transparent; color: #8B93A5; font-family: inherit; font-size: 13px; cursor: pointer; }
+  .faces { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
+  .faces button { padding: 6px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .faces img { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; }
+  .hide { display: none !important; }
+</style>
+</head>
+<body>
+<div class="unlocked" id="unlocked"><div id="unlocked-title">Door unlocked</div><small id="unlocked-sub">Please push the door</small></div>
+
+<div class="panel hide" id="p-setup">
+  <h1>Set up this door station</h1>
+  <p class="hint">Paste the key shown once when this door station was added in ManAgeX (Operations → Door Stations).</p>
+  <input id="setup-key" placeholder="mxd_…" autocapitalize="none" autocomplete="off" spellcheck="false">
+  <button class="big key call" onclick="saveKey()">Connect</button>
+  <p class="hint bad" id="setup-err"></p>
+</div>
+
+<div class="panel hide" id="p-keypad">
+  <div class="where" id="where"></div>
+  <h1>Enter the unit number</h1>
+  <div class="display" id="display">&nbsp;</div>
+  <div class="hint" id="hint">Digits only, for example 0214 for #02-14</div>
+  <div class="choices hide" id="choices"></div>
+  <div class="keys" id="keys"></div>
+  <div class="demo">
+    Demonstration only: the face terminal fitted beside this tablet recognises residents and opens the lock by itself. This button stands in for it.
+    <br><button onclick="toggleFaces()">Show who is approved for face entry</button>
+    <div class="faces" id="faces"></div>
+  </div>
+</div>
+
+<div class="panel hide" id="p-call">
+  <div class="where" id="call-where"></div>
+  <video id="local" autoplay playsinline muted></video>
+  <audio id="remote" autoplay></audio>
+  <div class="status" id="call-status">Calling…</div>
+  <button class="big end" onclick="hangUp()">End call</button>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const show = (id) => ['p-setup', 'p-keypad', 'p-call'].forEach(p => $(p).classList.toggle('hide', p !== id));
+let key = localStorage.getItem('managex_door_key') || '';
+let info = null, typed = '', call = null, pc = null, stream = null, events = null, pendingIce = [];
+
+// The key can arrive once in the address (…/door.html#key=mxd_…); it is kept on the tablet and taken out of the address bar.
+const fromHash = /key=([A-Za-z0-9_]+)/.exec(location.hash);
+if (fromHash) { key = fromHash[1]; localStorage.setItem('managex_door_key', key); history.replaceState(null, '', location.pathname); }
+
+async function api(method, path, body) {
+  const res = await fetch('/api/door/v1' + path, { method, headers: { Authorization: 'Bearer ' + key, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.message || 'Not available'), { status: res.status });
+  return data;
+}
+function saveKey() { key = $('setup-key').value.trim(); localStorage.setItem('managex_door_key', key); start(); }
+
+async function start() {
+  if (!key) return show('p-setup');
+  try { info = await api('GET', '/hello'); }
+  catch (e) { if (e.status === 401) { $('setup-err').textContent = 'That key was not recognised.'; localStorage.removeItem('managex_door_key'); key = ''; return show('p-setup'); } return setTimeout(start, 5000); }
+  $('where').textContent = $('call-where').textContent = `${info.property} · ${info.device.name}`;
+  $('keys').innerHTML = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'clear', '0', 'call'].map(k => `<button class="key ${k.length > 1 ? k : ''}" onclick="press('${k}')">${k === 'clear' ? 'Clear' : k === 'call' ? 'Call' : k}</button>`).join('');
+  show('p-keypad'); render(); watchCommands();
+}
+
+/* ── keypad ── */
+const digitsOf = (unit) => unit.replace(/^.*#/, '').replace(/[^0-9]/g, '');
+function render(hint, bad) {
+  $('display').innerHTML = typed || '&nbsp;';
+  $('hint').textContent = hint || 'Digits only, for example 0214 for #02-14';
+  $('hint').classList.toggle('bad', !!bad);
+  $('choices').classList.add('hide');
+}
+function press(k) {
+  if (k === 'clear') { typed = ''; return render(); }
+  if (k !== 'call') { if (typed.length < 6) typed += k; return render(); }
+  if (!typed) return;
+  const matches = info.units.filter(u => digitsOf(u.unit) === typed || digitsOf(u.unit).replace(/^0+/, '') === typed.replace(/^0+/, ''));
+  if (!matches.length) return render('No unit with that number. Check and try again.', true);
+  if (matches.length === 1) return dial(matches[0].unit);
+  $('hint').textContent = 'Which building?';
+  $('choices').innerHTML = matches.map(u => `<button class="choice" onclick="dial('${u.unit}')">${u.block ? u.block + ' · ' : ''}${u.unit.replace(u.block + ' ', '')}</button>`).join('');
+  $('choices').classList.remove('hide');
+}
+
+/* ── calling ── */
+// With no camera (or permission refused) a drawn card is sent instead, so the resident still sees who is calling from where.
+async function localMedia() {
+  try { return await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480 }, audio: true }); }
+  catch (e) {
+    const c = document.createElement('canvas'); c.width = 640; c.height = 480; const g = c.getContext('2d');
+    const draw = () => { g.fillStyle = '#12161d'; g.fillRect(0, 0, 640, 480); g.fillStyle = '#00C9A7'; g.font = '600 30px system-ui'; g.textAlign = 'center'; g.fillText(info.device.name, 320, 220); g.fillStyle = '#8B93A5'; g.font = '20px system-ui'; g.fillText('Camera not available', 320, 262); g.fillText(new Date().toLocaleTimeString(), 320, 300); };
+    draw(); const t = setInterval(draw, 1000); const s = c.captureStream(5); s.getTracks()[0].addEventListener('ended', () => clearInterval(t));
+    try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getAudioTracks().forEach(a => s.addTrack(a)); } catch (_) { /* no microphone either */ }
+    return s;
+  }
+}
+async function dial(unit) {
+  typed = ''; show('p-call'); $('call-status').textContent = `Calling ${unit}…`;
+  stream = await localMedia(); $('local').srcObject = stream;
+  try { call = await api('POST', '/calls', { unit }); } catch (e) { return finish(e.message); }
+  if (!call.phonesListening) $('call-status').textContent = `Calling ${unit}… (no phone has the app open right now)`;
+  events = new EventSource(`/api/door/v1/calls/${call.id}/stream?t=${call.token}`);
+  events.addEventListener('call.answered', answered);
+  events.addEventListener('call.signal', (e) => signal(JSON.parse(e.data).data));
+  events.addEventListener('call.unlock', () => unlocked('Door unlocked', 'The resident has let you in'));
+  events.addEventListener('call.ended', (e) => finish({ missed: 'No answer', declined: 'The resident cannot take the call', cancelled: 'Call ended', answered: 'Call ended' }[JSON.parse(e.data).status] || 'Call ended'));
+}
+async function answered() {
+  $('call-status').textContent = 'Connected';
+  pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+  stream.getTracks().forEach(t => pc.addTrack(t, stream));
+  pc.ontrack = (e) => { $('remote').srcObject = e.streams[0]; };
+  pc.onicecandidate = (e) => { if (e.candidate) api('POST', `/calls/${call.id}/signal`, { data: { candidate: e.candidate } }).catch(() => {}); };
+  const offer = await pc.createOffer(); await pc.setLocalDescription(offer);
+  await api('POST', `/calls/${call.id}/signal`, { data: { sdp: pc.localDescription } });
+}
+async function signal(data) {
+  if (!pc) return;
+  if (data.sdp) { await pc.setRemoteDescription(data.sdp); for (const c of pendingIce.splice(0)) await pc.addIceCandidate(c).catch(() => {}); }
+  else if (data.candidate) { if (pc.remoteDescription) await pc.addIceCandidate(data.candidate).catch(() => {}); else pendingIce.push(data.candidate); }
+}
+function hangUp() { if (call) api('POST', `/calls/${call.id}/end`, {}).catch(() => {}); finish('Call ended'); }
+function finish(message) {
+  if (events) { events.close(); events = null; }
+  if (pc) { pc.close(); pc = null; }
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  call = null; pendingIce = [];
+  show('p-keypad'); render(message, /No answer|cannot|not/.test(message || ''));
+  setTimeout(() => { if (!typed) render(); }, 6000);
+}
+
+/* ── the lock ── */
+// A real door unit switches its relay here. This page shows it on screen.
+function unlocked(title, sub) {
+  $('unlocked-title').textContent = title; $('unlocked-sub').textContent = sub;
+  $('unlocked').style.display = 'flex'; setTimeout(() => { $('unlocked').style.display = 'none'; }, 5000);
+}
+async function watchCommands() {
+  for (;;) {
+    try { const { commands } = await api('GET', '/commands'); if (commands.some(c => c.action === 'unlock')) unlocked('Door unlocked', 'Please push the door'); }
+    catch (e) { await new Promise(r => setTimeout(r, 5000)); }
+  }
+}
+
+/* ── stand-in for the face terminal ── */
+async function toggleFaces() {
+  const box = $('faces'); if (box.innerHTML) { box.innerHTML = ''; return; }
+  const { faces } = await api('GET', '/faces'); const active = faces.filter(f => f.status === 'active');
+  box.innerHTML = active.map(f => `<button onclick="recognise('${f.id}','${f.name}')"><img src="${f.photo}" alt=""><span>${f.name}</span></button>`).join('')
+    + `<button onclick="recognise('', '')"><span style="width:64px;height:64px;border-radius:50%;background:#22262E;display:flex;align-items:center;justify-content:center">?</span><span>A stranger</span></button>`;
+}
+async function recognise(faceId, name) {
+  if (!faceId) { await api('POST', '/events', { type: 'unknown_face' }); return render('Face not recognised. Please call the unit.', true); }
+  const r = await api('POST', '/events', { type: 'face_match', faceId });
+  if (r.known) unlocked(`Welcome, ${name.split(' ')[0]}`, 'Face recognised · door unlocked'); else render('Face not recognised. Please call the unit.', true);
+}
+
+start();
+</script>
+</body>
+</html>

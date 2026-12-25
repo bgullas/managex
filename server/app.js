@@ -106,6 +106,7 @@ function demoState() {
 
 async function migrate() {
   await q(SCHEMA);
+  await q(door.SCHEMA);
   const admins = await q(`SELECT 1 FROM users WHERE role = 'super_admin' LIMIT 1`);
   if (!admins.rowCount) {
     const pw = process.env.MX_ADMIN_PASSWORD;
@@ -514,6 +515,8 @@ async function recordPaidIntent(intent) {
   } catch (e) { await c.query('ROLLBACK'); throw e; } finally { c.release(); }
 }
 
+const door = require('./door')({ q, pool, send, readJSON, bad, sha, crypto, todayISO, audit });
+
 /* ───────────────────────── routes ───────────────────────── */
 async function handleApi(req, res, pathname, url) {
   const m = req.method;
@@ -522,6 +525,9 @@ async function handleApi(req, res, pathname, url) {
     await q('SELECT 1');
     return send(res, 200, { ok: true, sandbox: true, time: new Date().toISOString() });
   }
+
+  // Door stations sign in with their own key, not a person's session.
+  if (await door.device(req, res, pathname, url)) return;
 
   if (pathname === '/api/login' && m === 'POST') {
     const body = await readJSON(req);
@@ -587,6 +593,8 @@ async function handleApi(req, res, pathname, url) {
 
   // Until the one-time password is replaced, nothing else is available.
   if (user.must_change) return send(res, 403, { error: 'must_change_password', message: 'Set your own password first.' });
+
+  if (await door.user(req, res, pathname, url, user, await currentPropertyId(user))) return;
 
   if (pathname === '/api/state' && m === 'GET') {
     const boot = await bootFor(user);
@@ -705,7 +713,7 @@ async function handleApi(req, res, pathname, url) {
     const body = await readJSON(req);
     const target = await manageableUser(user, mm[1]);
     await q(`UPDATE users SET active = $2 WHERE id = $1`, [target.id, !!body.active]);
-    if (!body.active) await q(`DELETE FROM sessions WHERE user_id = $1`, [target.id]);
+    if (!body.active) { await q(`DELETE FROM sessions WHERE user_id = $1`, [target.id]); await door.onUserDeactivated(target.id); }
     await audit(user, body.active ? 'Switched a sign-in on' : 'Switched a sign-in off', target.username, { maId: await maIdOf(target), propertyId: target.property_id });
     return send(res, 200, { ok: true });
   }
@@ -775,6 +783,8 @@ const server = http.createServer(async (req, res) => {
     }
     if (pathname.startsWith('/assets/') && !pathname.includes('..')) return serveFile(res, pathname.slice(1));
     if (pathname === '/manifest.webmanifest' || pathname === '/sw.js') return serveFile(res, pathname.slice(1));
+    // The door tablet's page. It carries no data until it presents a door station key.
+    if (pathname === '/door.html') return serveFile(res, 'door.html');
     return send(res, 404, { error: 'not_found' });
   } catch (e) {
     const status = e.status || 500;
