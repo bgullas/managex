@@ -9,11 +9,12 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
 <script src="assets/boot.js"></script>
-<script src="assets/strata-core.js?v=5"></script>
-<script src="assets/app-state.js?v=5"></script>
-<script src="assets/app-utils.js?v=5"></script>
-<script src="assets/paynow-sandbox.js?v=5"></script>
-<script src="assets/strata.js?v=5"></script>
+<script src="assets/strata-core.js?v=6"></script>
+<script src="assets/app-state.js?v=6"></script>
+<script src="assets/app-utils.js?v=6"></script>
+<script src="assets/paynow-sandbox.js?v=6"></script>
+<script src="assets/strata.js?v=6"></script>
+<script src="assets/ops.js?v=6"></script>
 <style>
 :root {
   --mx-black: #0D0F12;
@@ -1139,6 +1140,7 @@ select.inp { cursor: pointer; }
         <div id="pn-uploaded-preview" style="margin-top:12px;text-align:center"></div>
       </div>
     </div>
+    <div id="privacy-root"></div>
     <div class="card" id="signins-card" style="display:none;margin-bottom:14px">
       <div class="card-title" style="justify-content:space-between">
         <span><i class="ti ti-users" aria-hidden="true"></i> Sign-ins for this property</span>
@@ -1192,6 +1194,7 @@ select.inp { cursor: pointer; }
         <tbody id="security-renovations-tbody"></tbody>
       </table></div>
     </div>
+    <div id="security-ops-root" style="margin-top:14px"></div>
   </div>
 
   <!-- ════ RENOVATION REQUESTS ════ -->
@@ -1217,6 +1220,7 @@ select.inp { cursor: pointer; }
       <button class="btn btn-sm btn-primary" onclick="openAnnouncementModal()"><i class="ti ti-plus" aria-hidden="true"></i> Post notice</button>
     </div>
     <div id="announcements-list"></div>
+    <div id="events-root"></div>
   </div>
 
   <!-- ════ DOCUMENTS ════ -->
@@ -1336,6 +1340,18 @@ select.inp { cursor: pointer; }
       <button class="btn btn-sm btn-primary" onclick="openMeetingModal()"><i class="ti ti-plus" aria-hidden="true"></i> Call a meeting</button></div>
     <div id="meetings-root"></div>
   </div>
+  <div class="page" id="page-banking">
+    <div class="section-hdr"><div class="section-hdr-title">Bank matching: statement lines and GIRO</div></div>
+    <div id="banking-root"></div>
+  </div>
+  <div class="page" id="page-deposits">
+    <div class="section-hdr"><div class="section-hdr-title">Deposits and refunds</div></div>
+    <div id="deposits-root"></div>
+  </div>
+  <div class="page" id="page-planned">
+    <div class="section-hdr"><div class="section-hdr-title">Planned maintenance and response-time targets</div></div>
+    <div id="planned-root"></div>
+  </div>
   <div class="page" id="page-compliance">
     <div class="section-hdr"><div class="section-hdr-title">Statutory calendar</div></div>
     <div id="compliance-root"></div>
@@ -1413,6 +1429,7 @@ const NAV = [
     {id:"security", icon:"ti-shield-check", label:"Security Dashboard"},
     {id:"facilities", icon:"ti-building-community", label:"Facilities"},
     {id:"maintenance", icon:"ti-tool", label:"Maintenance", badgeKey:"maintenanceOpen"},
+    {id:"planned", icon:"ti-calendar-repeat", label:"Planned Maintenance", badgeKey:"plannedOverdue"},
     {id:"renovations", icon:"ti-hammer", label:"Renovation Requests", badgeKey:"renovationsPending"},
     {id:"announcements", icon:"ti-speakerphone", label:"Announcements"},
     {id:"documents", icon:"ti-files", label:"Documents"},
@@ -1432,6 +1449,8 @@ const NAV = [
   {group:"Finance", items:[
     {id:"ledger", icon:"ti-book-2", label:"Strata Ledger"},
     {id:"arrears", icon:"ti-alert-triangle", label:"Arrears", badgeKey:"unitsInArrears"},
+    {id:"banking", icon:"ti-building-bank", label:"Bank Matching", badgeKey:"bankUnmatched"},
+    {id:"deposits", icon:"ti-wallet", label:"Deposits", badgeKey:"depositsDue"},
     {id:"fees", icon:"ti-receipt", label:"Management Fees"},
     {id:"payments", icon:"ti-cash", label:"Payments"},
     {id:"reports", icon:"ti-chart-pie", label:"Reports"},
@@ -1462,6 +1481,7 @@ const TITLES = {
   quotations:"Quotation / Tender Tracker", council:"Council Members Registry",
   security:"Security Dashboard", renovations:"Renovation Requests",
   feedback:"Resident Feedback",
+  banking:"Bank Matching", deposits:"Deposits", planned:"Planned Maintenance",
   ledger:"Strata Ledger", arrears:"Arrears", meetings:"AGM / EGM", compliance:"Statutory Calendar",
   "bg-dashboard":"BluGraph — Super Admin", "ma-dashboard":"MA Company Settings",
 };
@@ -1474,6 +1494,9 @@ function navBadgeCount(key) {
   if (key === 'renovationsPending') return s.renovationRequests.filter(r => r.status === 'Pending review').length;
   if (key === 'feedbackOpen') return s.feedback.filter(f => f.status !== 'Resolved').length;
   if (key === 'complianceOverdue') return (s.complianceItems || []).filter(i => MXStrata.complianceStatus(i, MX.today()) === 'Overdue').length;
+  if (key === 'plannedOverdue') return (s.pmSchedules || []).filter(i => MXStrata.complianceStatus(i, MX.today()) === 'Overdue').length;
+  if (key === 'bankUnmatched') return (s.bankLines || []).filter(l => l.status === 'Unmatched').length;
+  if (key === 'depositsDue') return MXStrata.depositsToCollect(s).length;
   if (key === 'unitsInArrears') return MXStrata.ageing(s, MX.today()).filter(r => r.overdue > 0).length;
   return 0;
 }
@@ -1958,7 +1981,7 @@ function grantAccess(id) {
   const g = s.guests.find(g => g.id === id);
   if (!g) return;
   MX.set(s => {
-    s.accessLog.unshift({ time: new Date().toLocaleTimeString('en-SG',{hour:'numeric',minute:'2-digit'}), identity: (g.plate || g.name) + ' — manual grant', gate: 'Gate A', method: g.plate ? 'ANPR' : 'QR code', unit: g.unit, outcome: 'Granted' });
+    s.accessLog.unshift({ date: MX.today(), time: new Date().toLocaleTimeString('en-SG',{hour:'numeric',minute:'2-digit'}), identity: (g.plate || g.name) + ' — manual grant', gate: 'Gate A', method: g.plate ? 'ANPR' : 'QR code', unit: g.unit, outcome: 'Granted' });
   });
   MXUtil.toast('Access granted', 'success');
   renderAccessLogTable();
@@ -1973,11 +1996,11 @@ function submitWalkin() {
   if (!MXUtil.validRequired(unitEl.value)) { MXUtil.showFieldError(unitEl, 'Unit required'); ok = false; }
   if (!ok) return;
   MX.set(s => {
-    s.guests.unshift({ id: MX.uid('g'), name: nameEl.value, unit: unitEl.value, phone: document.getElementById('wi-phone').value, plate: document.getElementById('wi-plate').value.toUpperCase(), validFrom: new Date().toISOString(), validTo: new Date(Date.now()+8*3600*1000).toISOString(), status: 'Active', qrId: 'GX-' + Date.now() });
-    s.accessLog.unshift({ time: new Date().toLocaleTimeString('en-SG',{hour:'numeric',minute:'2-digit'}), identity: nameEl.value + ' — walk-in', gate: 'Gate A', method: 'Manual', unit: unitEl.value, outcome: 'Granted' });
+    s.guests.unshift({ id: MX.uid('g'), name: nameEl.value, unit: unitEl.value, phone: document.getElementById('wi-phone').value, plate: document.getElementById('wi-plate').value.toUpperCase(), idLast4: MXStrata.privacyOf(s).collectId ? MXStrata.maskId(document.getElementById('wi-id').value) : '', validFrom: new Date().toISOString(), validTo: new Date(Date.now()+8*3600*1000).toISOString(), status: 'Active', qrId: 'GX-' + Date.now() });
+    s.accessLog.unshift({ date: MX.today(), time: new Date().toLocaleTimeString('en-SG',{hour:'numeric',minute:'2-digit'}), identity: nameEl.value + ' — walk-in', gate: 'Gate A', method: 'Manual', unit: unitEl.value, outcome: 'Granted' });
   });
   MXUtil.toast('Visitor pass registered & printed', 'success');
-  nameEl.value=''; unitEl.value=''; document.getElementById('wi-phone').value=''; document.getElementById('wi-plate').value='';
+  nameEl.value=''; unitEl.value=''; document.getElementById('wi-phone').value=''; document.getElementById('wi-plate').value=''; document.getElementById('wi-id').value='';
   renderGuestsList(); renderExpectedVisitors(); renderAccessLogTable();
 }
 
@@ -2153,8 +2176,8 @@ function priorityBadge(p) {
   return `<span class="badge ${map[p] || 'b-gray'}">${p}</span>`;
 }
 function slaText(ticket) {
-  const hours = { High: 4, Medium: 24, Low: 72 }[ticket.priority] || 24;
-  return ticket.status === 'Resolved' ? 'Resolved' : `SLA: ${hours}h target`;
+  const st = MXStrata.slaState(MX.get(), ticket, new Date().toISOString());
+  return st.breached ? `<span style="color:var(--mx-red)">${st.label}</span>` : st.label;
 }
 function renderMaintenanceKanban() {
   const box = document.getElementById('maintenance-kanban');
@@ -2183,7 +2206,7 @@ function renderMaintenanceKanban() {
   }).join('');
 }
 function advanceTicket(id, status) {
-  MX.set(s => { const t = s.maintenanceTickets.find(t => t.id === id); if (t) t.status = status; });
+  MX.set(s => { const t = s.maintenanceTickets.find(t => t.id === id); if (t) { t.status = status; if (status === 'Resolved') t.resolvedAt = new Date().toISOString(); } });
   MXUtil.toast('Ticket moved to ' + status, 'success');
   renderMaintenanceKanban(); renderNav();
 }
@@ -2216,7 +2239,7 @@ function submitMaintenanceTicket() {
   if (!MXUtil.validRequired(descEl.value)) { MXUtil.showFieldError(descEl, 'Description required'); ok = false; }
   if (!ok) return;
   MX.set(s => {
-    s.maintenanceTickets.unshift({ id: MX.uid('mt'), unit: unitEl.value, category: document.getElementById('mt-category').value, desc: descEl.value, priority: document.getElementById('mt-priority').value, status: 'Open', vendor: '', raised: 'just now', photo: null });
+    s.maintenanceTickets.unshift({ id: MX.uid('mt'), unit: unitEl.value, category: document.getElementById('mt-category').value, desc: descEl.value, priority: document.getElementById('mt-priority').value, status: 'Open', vendor: '', raised: 'just now', createdAt: new Date().toISOString(), photo: null });
   });
   closeModal();
   MXUtil.toast('Ticket raised', 'success');
@@ -3328,14 +3351,14 @@ function renderPage(id) {
   if (id === 'dashboard') renderDashboard();
   if (id === 'tenants') { filterTenants(); renderPendingTenants(); }
   if (id === 'vehicles') renderVehiclesTable();
-  if (id === 'access') { renderGuestsList(); renderExpectedVisitors(); renderAccessLogTable(); renderVehiclesTable(); }
-  if (id === 'security') renderSecurityDashboard();
+  if (id === 'access') { applyIdPolicy(); renderGuestsList(); renderExpectedVisitors(); renderAccessLogTable(); renderVehiclesTable(); }
+  if (id === 'security') { renderSecurityDashboard(); renderSecurityOps(); }
   if (id === 'facilities') renderFacilityCalendar();
   if (id === 'fees') renderFeesPage();
   if (id === 'payments') renderPaymentsPage();
   if (id === 'maintenance') renderMaintenanceKanban();
   if (id === 'renovations') renderRenovations();
-  if (id === 'announcements') renderAnnouncements();
+  if (id === 'announcements') { renderAnnouncements(); renderEvents(); }
   if (id === 'documents') renderDocuments();
   if (id === 'polls') renderPolls();
   if (id === 'parcels') renderParcels();
@@ -3345,7 +3368,10 @@ function renderPage(id) {
   if (id === 'minutes') renderMinutes();
   if (id === 'quotations') renderQuotations();
   if (id === 'council') renderCouncil();
-  if (id === 'settings') { renderSettingsPage(); renderPropertySettings(); renderSignins(); }
+  if (id === 'settings') { renderSettingsPage(); renderPropertySettings(); renderSignins(); renderPrivacy(); }
+  if (id === 'banking') renderBanking();
+  if (id === 'deposits') renderDeposits();
+  if (id === 'planned') renderPlanned();
   if (id === 'ledger') renderLedger();
   if (id === 'arrears') renderArrears();
   if (id === 'meetings') renderMeetings();

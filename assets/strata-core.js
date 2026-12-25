@@ -219,6 +219,150 @@
     item.nextDue = addMonths(doneIso, Number(item.months) || 12);
   }
 
+  /* ── matching bank money to units ── */
+  const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+  function parseDate(v) {
+    const t = String(v || '').trim();
+    let m;
+    if ((m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(t))) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+    if ((m = /^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/.exec(t))) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; // day first, as Singapore banks write it
+    if ((m = /^(\d{1,2})[ -]([A-Za-z]{3})[A-Za-z]*[ -](\d{4})$/.exec(t)) && MON[m[2].toLowerCase()]) return `${m[3]}-${String(MON[m[2].toLowerCase()]).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    return '';
+  }
+  function parseCsvRows(text) {
+    const rows = []; let row = [], cell = '', quoted = false;
+    const src = String(text || '').replace(/\r\n?/g, '\n');
+    for (let i = 0; i < src.length; i++) {
+      const c = src[i];
+      if (quoted) { if (c === '"' && src[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') quoted = false; else cell += c; }
+      else if (c === '"') quoted = true;
+      else if (c === ',') { row.push(cell); cell = ''; }
+      else if (c === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; }
+      else cell += c;
+    }
+    if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+    return rows.filter(r => r.some(x => x.trim() !== ''));
+  }
+  /* Read a bank statement export. The header row says which columns hold the date, the
+     description and the money in; only money coming in is kept. */
+  function parseBankCsv(text) {
+    const rows = parseCsvRows(text);
+    const find = (cells, words) => cells.findIndex(h => words.some(w => h.includes(w)));
+    let head = -1, iDate, iDesc, iCredit, iAmount, iDebit;
+    for (let r = 0; r < Math.min(rows.length, 15); r++) {
+      const cells = rows[r].map(x => x.trim().toLowerCase());
+      iDate = find(cells, ['date']); iCredit = find(cells, ['credit', 'deposit', 'money in']); iAmount = find(cells, ['amount']);
+      if (iDate >= 0 && (iCredit >= 0 || iAmount >= 0)) { head = r; iDebit = find(cells, ['debit', 'withdrawal', 'money out']); iDesc = cells.map((h, i) => ['description', 'reference', 'narrative', 'details', 'particulars', 'remarks'].some(w => h.includes(w)) ? i : -1).filter(i => i >= 0); break; }
+    }
+    if (head < 0) return { lines: [], error: 'No header row with a date column and a credit or amount column was found.' };
+    const lines = [];
+    for (const row of rows.slice(head + 1)) {
+      const date = parseDate(row[iDate]);
+      const money = (i) => i >= 0 ? Number(String(row[i] || '').replace(/[^0-9.-]/g, '')) || 0 : 0;
+      const amount = iCredit >= 0 ? money(iCredit) : (money(iDebit) > 0 ? 0 : money(iAmount));
+      if (!date || !(amount > 0)) continue;
+      lines.push({ date, desc: iDesc.map(i => (row[i] || '').trim()).filter(Boolean).join(' '), amount: dollars(cents(amount)) });
+    }
+    return { lines };
+  }
+  const lineKey = (l) => `${l.date}|${cents(l.amount)}|${String(l.desc).toLowerCase().replace(/\s+/g, ' ').trim()}`;
+  const digits = (u) => String(u).replace(/[^0-9]/g, '');
+
+  /* Suggest which unit each incoming line belongs to. In order of trust: an invoice number
+     in the description, the unit number in the description, then an amount that equals
+     exactly one unit's unpaid balance. A line that fits two units is left for a person. */
+  function matchBankLines(s, lines) {
+    const seen = new Set((s.bankLines || []).map(lineKey));
+    const units = (s.units || []).map(u => u.unit);
+    return lines.map(l => {
+      if (seen.has(lineKey(l))) return { ...l, unit: null, why: 'Already imported', duplicate: true };
+      seen.add(lineKey(l));
+      const text = String(l.desc).toUpperCase();
+      const inv = invoices(s).find(i => text.includes(i.no.toUpperCase()));
+      if (inv) return { ...l, unit: inv.unit, why: `Invoice ${inv.no} in the description` };
+      const flat = text.replace(/[^0-9A-Z]/g, ' ');
+      const byUnit = units.filter(u => text.includes(u.toUpperCase()) || text.includes(u.replace('#', '').toUpperCase()) || new RegExp(`(^| )${digits(u)}( |$)`).test(flat));
+      if (byUnit.length === 1) return { ...l, unit: byUnit[0], why: 'Unit number in the description' };
+      const byAmount = units.filter(u => cents(unitBalance(s, u)) === cents(l.amount));
+      if (byAmount.length === 1) return { ...l, unit: byAmount[0], why: 'Amount equals this unit\'s unpaid balance' };
+      return { ...l, unit: null, why: byUnit.length > 1 || byAmount.length > 1 ? 'Fits more than one unit' : 'No unit recognised' };
+    });
+  }
+  /* Record the lines a person has confirmed. Each becomes a receipt against its unit. */
+  function applyBankLines(s, matches, makeId) {
+    s.bankLines = s.bankLines || [];
+    let posted = 0;
+    for (const m of matches) {
+      if (m.duplicate) continue;
+      const line = { id: makeId('bl'), date: m.date, desc: m.desc, amount: m.amount, unit: m.unit || '', status: m.unit ? 'Matched' : 'Unmatched', why: m.why || '' };
+      if (m.unit) { line.receiptId = allocateReceipt(s, m.unit, m.amount, { date: m.date, method: 'Bank transfer', ref: String(m.desc).slice(0, 60) }, makeId).id; posted++; }
+      s.bankLines.unshift(line);
+    }
+    return posted;
+  }
+  function assignBankLine(s, lineId, unit, makeId) {
+    const line = (s.bankLines || []).find(x => x.id === lineId);
+    if (!line || line.status === 'Matched') return false;
+    line.unit = unit; line.status = 'Matched'; line.why = 'Assigned by hand';
+    line.receiptId = allocateReceipt(s, unit, line.amount, { date: line.date, method: 'Bank transfer', ref: String(line.desc).slice(0, 60) }, makeId).id;
+    return true;
+  }
+  /* Units that pay by GIRO and owe something: the list a bank collection file is made from. */
+  function giroCollection(s) {
+    return (s.units || []).filter(u => u.giro && unitBalance(s, u.unit) > 0).map(u => ({ unit: u.unit, owner: u.owner, amount: unitBalance(s, u.unit), reference: `GIRO ${u.unit}` }));
+  }
+  const toCsv = (rows) => rows.map(r => r.map(v => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v)).join(',')).join('\n');
+
+  /* ── deposits ── */
+  const depositsHeld = (s) => dollars((s.deposits || []).filter(d => d.status === 'Held').reduce((a, d) => a + cents(d.amount), 0));
+  /* Bookings and approved renovations that carry a deposit but have none recorded yet. */
+  function depositsToCollect(s) {
+    const rules = s.depositRules || {}, have = new Set((s.deposits || []).map(d => d.refId));
+    const out = [];
+    for (const b of s.bookings || []) {
+      const fac = Object.keys(rules.facilities || {}).find(name => b.facility && b.facility.indexOf(name.split(' ')[0]) === 0 && Number(rules.facilities[name]) > 0);
+      if (fac && !have.has(b.id)) out.push({ refId: b.id, unit: b.unit, kind: 'Facility booking', desc: `${b.facility} on ${b.date}`, amount: Number(rules.facilities[fac]) });
+    }
+    if (Number(rules.renovation) > 0) for (const r of s.renovationRequests || []) {
+      if (r.status === 'Approved' && !have.has(r.id)) out.push({ refId: r.id, unit: r.unit, kind: 'Renovation', desc: r.workDescription || 'Renovation works', amount: Number(rules.renovation) });
+    }
+    return out;
+  }
+  function settleDeposit(d, deduction, note, todayIso) {
+    const take = Math.min(cents(d.amount), Math.max(0, cents(deduction)));
+    d.deduction = dollars(take); d.refunded = dollars(cents(d.amount) - take);
+    d.status = take >= cents(d.amount) ? 'Forfeited' : 'Refunded'; d.settledOn = todayIso; d.note = note || '';
+  }
+
+  /* ── response-time targets on work orders ── */
+  const DEFAULT_SLA = { High: 4, Medium: 24, Low: 72 };
+  function slaState(s, t, nowIso) {
+    const hours = Number({ ...DEFAULT_SLA, ...(s.slaHours || {}) }[t.priority]) || 24;
+    if (!t.createdAt) return { hours, label: t.status === 'Resolved' ? 'Resolved' : `Target ${hours}h`, breached: false };
+    const due = Date.parse(t.createdAt) + hours * 3600000;
+    const end = t.status === 'Resolved' ? Date.parse(t.resolvedAt || nowIso) : Date.parse(nowIso);
+    const left = Math.round((due - end) / 3600000 * 10) / 10;
+    if (t.status === 'Resolved') return { hours, label: left >= 0 ? `Resolved within the ${hours}h target` : `Resolved ${-left}h over the ${hours}h target`, breached: left < 0 };
+    return { hours, label: left >= 0 ? `${left}h left of ${hours}h` : `${-left}h over the ${hours}h target`, breached: left < 0 };
+  }
+
+  /* ── personal data ── */
+  const DEFAULT_PRIVACY = { visitorRetentionDays: 90, collectId: false, idReason: '' };
+  const privacyOf = (s) => ({ ...DEFAULT_PRIVACY, ...(s.privacy || {}) });
+  /* Keep only the last 4 characters of an identity number. */
+  const maskId = (id) => { const t = String(id || '').replace(/\s+/g, '').toUpperCase(); return t ? '•••••' + t.slice(-4) : ''; };
+  /* Drop visitor passes and gate log lines older than the retention period. Passes still
+     open and log lines with no date on them are left alone. Returns how many went. */
+  function purgeOld(s, todayIso) {
+    const days = Number(privacyOf(s).visitorRetentionDays);
+    if (!(days > 0)) return 0;
+    const cutOff = dateNum(addDays(todayIso, -days));
+    const before = (s.guests || []).length + (s.accessLog || []).length;
+    s.guests = (s.guests || []).filter(g => !(g.validTo && dateNum(g.validTo) < cutOff));
+    s.accessLog = (s.accessLog || []).filter(l => !(l.date && dateNum(l.date) < cutOff));
+    return before - s.guests.length - s.accessLog.length;
+  }
+
   /* ── one property in a few numbers, for the head-office view ── */
   function propertySummary(s, todayIso) {
     const comp = (s.complianceItems || []).map(i => complianceStatus(i, todayIso));
@@ -232,6 +376,10 @@
       complianceDueSoon: comp.filter(c => c === 'Due soon').length,
       contractsExpiring: (s.vendors || []).filter(v => v.contractExpiry && daysBetween(todayIso, v.contractExpiry) <= 60).length,
       openFeedback: (s.feedback || []).filter(f => f.status !== 'Resolved').length,
+      depositsHeld: depositsHeld(s),
+      openIncidents: (s.incidents || []).filter(i => i.status !== 'Closed').length,
+      plannedOverdue: (s.pmSchedules || []).filter(i => complianceStatus(i, todayIso) === 'Overdue').length,
+      unmatchedBankLines: (s.bankLines || []).filter(l => l.status === 'Unmatched').length,
     };
   }
 
@@ -240,5 +388,7 @@
     invoiceTotal, outstanding, levyFor, runLevy, accruedInterest, allocateReceipt, unitBalance, ageing, totalOverdue, fundBalances,
     totalShare, shareOf, eligibleToVote, noticeDays, noticeDeadline, proxyCap, quorum, proxyBreaches, motionResult,
     complianceTemplate, complianceStatus, completeCompliance, propertySummary,
+    parseDate, parseBankCsv, matchBankLines, applyBankLines, assignBankLine, giroCollection, toCsv,
+    depositsHeld, depositsToCollect, settleDeposit, DEFAULT_SLA, slaState, DEFAULT_PRIVACY, privacyOf, maskId, purgeOld,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

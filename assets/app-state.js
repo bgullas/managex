@@ -9,7 +9,7 @@
   function seed() {
     return {
       units: [
-        { unit: '#02-14', shareValue: 6, owner: 'Rajesh Kumar', email: 'rajesh.k@email.com', phone: '+65 9876 5432', occType: 'Owner-occupied', residents: 4, residentsNote: 'spouse, 2 children', monthlyFee: 850, feeStatus: 'Paid' },
+        { unit: '#02-14', shareValue: 6, giro: true, owner: 'Rajesh Kumar', email: 'rajesh.k@email.com', phone: '+65 9876 5432', occType: 'Owner-occupied', residents: 4, residentsNote: 'spouse, 2 children', monthlyFee: 850, feeStatus: 'Paid' },
         { unit: '#04-22', shareValue: 5, owner: 'Lee Hwee Leng', email: 'hwee.leng@gmail.com', phone: '+65 8234 5678', occType: 'Renting out', residents: 2, residentsNote: 'tenants', monthlyFee: 850, feeStatus: 'Partial' },
         { unit: '#07-08', shareValue: 7, owner: 'Noor Fadhilah', email: 'noor.f@proton.me', phone: '+65 9345 6789', occType: 'Owner-occupied', residents: 5, residentsNote: 'spouse, 2 child, DW', monthlyFee: 850, feeStatus: 'Paid' },
         { unit: '#11-03', shareValue: 6, owner: 'Chen Wei Liang', email: 'cwl@outlook.sg', phone: '+65 9555 1212', occType: 'Owner overseas', residents: 3, residentsNote: 'renting family', monthlyFee: 850, feeStatus: 'Overdue' },
@@ -194,6 +194,40 @@
       ],
       renovationRequests: [],
       feedback: [],
+      /* Money seen on the bank statement and which unit it was matched to. */
+      bankLines: [],
+      /* Refundable deposits. depositRules says which bookings and works carry one. */
+      depositRules: { renovation: 1000, facilities: { 'Function Room A': 200, 'BBQ Pits (3)': 50 } },
+      deposits: [
+        { id: 'dp1', refId: 'manual-1', unit: '#12-17', kind: 'Renovation', desc: 'Bathroom re-tiling', amount: 1000, status: 'Held', takenOn: '2025-06-02', method: 'PayNow' },
+        { id: 'dp2', refId: 'manual-2', unit: '#07-08', kind: 'Facility booking', desc: 'Function Room A on 2025-05-18', amount: 200, status: 'Refunded', takenOn: '2025-05-10', settledOn: '2025-05-20', refunded: 200, deduction: 0, note: '', method: 'PayNow' },
+      ],
+      events: [
+        { id: 'ev1', title: 'National Day poolside gathering', date: '2025-08-09', time: '5:00pm', venue: 'Pool deck', desc: 'Light refreshments. All residents welcome.' },
+        { id: 'ev2', title: 'Fire drill', date: '2025-07-05', time: '10:00am', venue: 'All towers', desc: 'Alarms will sound. Please use the stairs and gather at the assembly point.' },
+      ],
+      /* Security desk. */
+      incidents: [
+        { id: 'in1', date: '2025-06-23', time: '11:20pm', category: 'Noise', location: 'Tower B, level 9', desc: 'Loud music reported by #09-12. Officer attended; resident lowered the volume.', reportedBy: 'Night shift', status: 'Closed', action: 'Verbal reminder given' },
+        { id: 'in2', date: '2025-06-24', time: '8:05am', category: 'Damage', location: 'Car park B1, lot 42', desc: 'Barrier arm found bent. CCTV being reviewed.', reportedBy: 'Morning shift', status: 'Open', action: '' },
+      ],
+      patrolPoints: [
+        { id: 'pp1', name: 'Main gate' }, { id: 'pp2', name: 'Car park B1' }, { id: 'pp3', name: 'Pool and clubhouse' },
+        { id: 'pp4', name: 'Tower A lobby' }, { id: 'pp5', name: 'Tower B lobby' }, { id: 'pp6', name: 'Rear service gate' },
+      ],
+      patrolRounds: [
+        { id: 'pr1', date: '2025-06-24', startedAt: '2:00am', finishedAt: '2:35am', by: 'Night shift', checks: { pp1: '2:02am', pp2: '2:09am', pp3: '2:15am', pp4: '2:21am', pp5: '2:27am', pp6: '2:33am' }, note: '' },
+      ],
+      /* Personal data: how long visitor records are kept, and whether an identity number is taken at the gate. */
+      privacy: { visitorRetentionDays: 90, collectId: false, idReason: '' },
+      /* Hours allowed to resolve a work order, by priority. */
+      slaHours: { High: 4, Medium: 24, Low: 72 },
+      pmSchedules: [
+        { id: 'pm1', asset: 'Lifts 1 to 6', task: 'Monthly servicing', vendor: 'Otis Lift Maintenance', months: 1, lastDone: '2025-05-27', nextDue: '2025-06-27' },
+        { id: 'pm2', asset: 'Fire pumps and hose reels', task: 'Quarterly test run', vendor: 'BrightSpark Electrical', months: 3, lastDone: '2025-03-10', nextDue: '2025-06-10' },
+        { id: 'pm3', asset: 'Water tanks', task: 'Cleaning and disinfection', vendor: 'CleanCo Pte Ltd', months: 12, lastDone: '2024-09-15', nextDue: '2025-09-15' },
+        { id: 'pm4', asset: 'Standby generator', task: 'Load test', vendor: 'BrightSpark Electrical', months: 6, lastDone: '2025-02-01', nextDue: '2025-08-01' },
+      ],
       /* Strata ledger. Rates are dollars per share value per month; contributions are raised quarterly. */
       ledger: { mgmtRate: 110, sinkRate: 30, gstRegistered: true, gstRate: 9, interestRate: 10, dueDays: 30, openingMgmt: 182000, openingSink: 1240000 },
       levyInvoices: sampleInvoices(),

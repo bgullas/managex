@@ -212,6 +212,35 @@ async function save(c, mutate) {
     assert.strictEqual((await pm('GET', '/api/portfolio')).status, 403);
     assert.strictEqual((await sa('GET', '/api/portfolio')).json.properties.length, 2);
 
+    // Deposits, security desk, retention and the activity log.
+    r = await save(pm, s => {
+      s.deposits.push({ id: 'd1', refId: 'x1', unit: '#03-01', kind: 'Renovation', amount: 1000, status: 'Held' }, { id: 'd2', refId: 'x2', unit: '#03-02', kind: 'Renovation', amount: 800, status: 'Held' });
+      s.privacy = { visitorRetentionDays: 30, collectId: false, idReason: '' };
+      s.guests.push({ id: 'g-old', name: 'Long ago', unit: '#03-02', status: 'Departed', validTo: '2000-01-01T10:00' });
+      s.accessLog.push({ date: '2000-01-01', time: '9am', identity: 'Old line', unit: '#03-02', outcome: 'Granted' });
+    });
+    assert.strictEqual(r.status, 200, r.text);
+    b = await state(pm);
+    assert.ok(!b.state.guests.some(g => g.id === 'g-old') && !b.state.accessLog.some(l => l.identity === 'Old line'), 'records past the retention period are dropped on save');
+    assert.deepStrictEqual((await state(rita)).state.deposits.map(d => d.id), ['d1'], 'a resident sees only their own deposit');
+    await save(rita, s => { s.deposits = []; });
+    assert.strictEqual((await state(pm)).state.deposits.length, 2);
+    await save(guard, s => { s.incidents.push({ id: 'i1', date: b.today, time: '9pm', category: 'Noise', location: 'L3', desc: 'Music', reportedBy: 'Guard One', status: 'Open', action: '' }); s.patrolRounds.push({ id: 'r1', checks: {} }); s.deposits = []; s.privacy = { visitorRetentionDays: 0 }; });
+    b = await state(pm);
+    assert.strictEqual(b.state.incidents.length, 1); assert.strictEqual(b.state.patrolRounds.length, 1);
+    assert.strictEqual(b.state.deposits.length, 2); assert.strictEqual(b.state.privacy.visitorRetentionDays, 30, 'security cannot change the retention setting');
+    assert.strictEqual((await state(guard)).state.deposits.length, 0);
+    r = await pm('GET', '/api/audit');
+    assert.ok(r.json.entries.some(e => e.action === 'Created sign-in' && /rita/.test(e.detail)));
+    assert.ok(r.json.entries.every(e => !/frontline|Added managing agent/.test(e.action + e.detail)), 'a property manager sees only their own property\'s activity');
+    assert.ok((await ma('GET', '/api/audit')).json.entries.some(e => e.action === 'Added property'));
+    assert.ok((await sa('GET', '/api/audit')).json.entries.some(e => e.action === 'Added managing agent'));
+    assert.strictEqual((await rita('GET', '/api/audit')).status, 403);
+    // The daily sweep clears old records even when nobody saves.
+    await app.pool.query(`UPDATE properties SET state = jsonb_set(state, '{guests}', state->'guests' || '[{"id":"g-old2","unit":"#03-02","validTo":"2000-01-01T10:00"}]'::jsonb) WHERE id = $1`, [propId]);
+    await app.retentionSweep();
+    assert.ok(!(await state(pm)).state.guests.some(g => g.id === 'g-old2'));
+
     // The sample property belongs to the other company and has its dated sample data moved to today.
     const fr = await signIn('frontline.admin', frontPw, 'frontline-admin-pass');
     b = await state(fr);

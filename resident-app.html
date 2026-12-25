@@ -2,15 +2,22 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0D0F12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ManAgeX">
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
 <title>ManAgeX — Resident App</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
 <script src="assets/boot.js"></script>
-<script src="assets/strata-core.js?v=5"></script>
-<script src="assets/app-state.js?v=5"></script>
-<script src="assets/app-utils.js?v=5"></script>
-<script src="assets/paynow-sandbox.js?v=5"></script>
+<script src="assets/strata-core.js?v=6"></script>
+<script src="assets/app-state.js?v=6"></script>
+<script src="assets/app-utils.js?v=6"></script>
+<script src="assets/paynow-sandbox.js?v=6"></script>
 <style>
 :root {
   --mx-bg: #0D0F12;
@@ -46,6 +53,13 @@ body {
   flex-direction: column;
 }
 .app-shell { display: flex; flex-direction: column; min-height: 100vh; }
+/* On a real phone the drawn status bar below is replaced by the phone's own, and the page
+   keeps clear of the notch and the home bar. */
+@media (max-width: 500px), (display-mode: standalone) {
+  .status-bar { display: none !important; }
+  .app-shell { padding-top: env(safe-area-inset-top); }
+  .bottom-nav { padding-bottom: calc(16px + env(safe-area-inset-bottom)) !important; }
+}
 .status-bar { height: 44px; background: var(--mx-card); display: flex; align-items: center; justify-content: space-between; padding: 0 18px; flex-shrink: 0; }
 .status-time { font-size: 15px; font-weight: 600; color: var(--mx-white); }
 .status-icons { display: flex; gap: 6px; align-items: center; color: var(--mx-secondary); font-size: 13px; }
@@ -297,6 +311,11 @@ body {
           <div class="card" id="pay-account-list"></div>
         </div>
 
+        <div style="margin-top:14px" id="pay-deposits-wrap">
+          <div class="section-label">My deposits</div>
+          <div class="card" id="pay-deposits-list"></div>
+        </div>
+
         <div style="margin-top:14px">
           <div class="section-label">Payment history</div>
           <div class="card" id="pay-history-list"></div>
@@ -390,7 +409,7 @@ body {
         <div style="font-size:20px;font-weight:600;color:var(--mx-white);margin-top:6px">Notice board</div>
       </div>
       <div class="section">
-        <div class="seg" id="notices-seg"><button class="seg-btn active" data-tab="announcements" onclick="setSeg('notices','announcements')">Announcements</button><button class="seg-btn" data-tab="documents" onclick="setSeg('notices','documents')">Documents</button></div>
+        <div class="seg" id="notices-seg"><button class="seg-btn active" data-tab="announcements" onclick="setSeg('notices','announcements')">Announcements</button><button class="seg-btn" data-tab="events" onclick="setSeg('notices','events')">Events</button><button class="seg-btn" data-tab="documents" onclick="setSeg('notices','documents')">Documents</button></div>
         <div id="notices-list"></div>
       </div>
     </div>
@@ -760,6 +779,11 @@ function renderPaymentView() {
   rsActiveIntent = null;
   if (rsStopPolling) { rsStopPolling(); rsStopPolling = null; }
 
+  const myDeposits = (s.deposits || []).filter(d => d.unit === u.unit);
+  document.getElementById('pay-deposits-wrap').style.display = myDeposits.length ? '' : 'none';
+  document.getElementById('pay-deposits-list').innerHTML = myDeposits.map(d => `
+    <div class="access-item"><div style="flex:1"><div style="font-size:13px;color:var(--mx-text)">${d.kind} · $${Number(d.amount).toLocaleString()}</div><div style="font-size:11px;color:var(--mx-muted)">${d.desc || ''}${d.status !== 'Held' ? ` · $${Number(d.refunded || 0).toLocaleString()} returned ${d.settledOn || ''}${d.deduction ? ', $' + Number(d.deduction).toLocaleString() + ' kept: ' + (d.note || '') : ''}` : ' · held since ' + (d.takenOn || '')}</div></div>
+    <span class="badge ${d.status === 'Held' ? 'b-amber' : d.status === 'Refunded' ? 'b-green' : 'b-red'}">${d.status}</span></div>`).join('');
   const history = s.payments.filter(p => p.unit === u.unit);
   document.getElementById('pay-history-list').innerHTML = history.length ? history.map(p => `
     <div class="access-item"><div style="font-size:13px;flex:1;color:var(--mx-text)">${p.period} <span style="color:var(--mx-muted);font-size:11px;margin-left:4px">${p.date}</span></div><strong>$${p.amount}</strong><span class="badge b-teal" style="margin-left:8px">Paid</span></div>`).join('')
@@ -1136,6 +1160,15 @@ function setSeg(group, tab) {
 }
 function renderNoticesView() {
   const s = MX.get(), box = document.getElementById('notices-list');
+  if (segState.notices === 'events') {
+    const ev = (s.events || []).filter(e => e.date >= MX.today()).sort((a, b) => a.date.localeCompare(b.date));
+    box.innerHTML = ev.length ? ev.map(e => `
+      <div class="card" style="margin-bottom:10px;display:flex;gap:12px;align-items:flex-start">
+        <div style="min-width:52px;text-align:center;background:var(--mx-teal-dim);border-radius:var(--r-sm);padding:8px 4px"><div style="font-size:18px;font-weight:700;color:var(--mx-teal)">${Number(e.date.slice(8, 10))}</div><div style="font-size:10px;color:var(--mx-teal);text-transform:uppercase">${MONTHS[Number(e.date.slice(5, 7)) - 1]}</div></div>
+        <div><div style="font-size:14px;font-weight:600;color:var(--mx-white)">${e.title}</div><div style="font-size:11.5px;color:var(--mx-teal);margin:2px 0 5px">${e.time || ''}${e.venue ? ' · ' + e.venue : ''}</div><div style="font-size:12.5px;color:var(--mx-secondary);line-height:1.45">${e.desc || ''}</div></div>
+      </div>`).join('') : `<div class="card">${emptyStateHtml('ti-calendar-event', 'No upcoming events', '')}</div>`;
+    return;
+  }
   if (segState.notices === 'documents') {
     box.innerHTML = s.documents.length ? `<div class="card">${s.documents.map(d => `
       <div class="access-item"><div class="access-icon qa-blue" style="width:38px;height:38px"><i class="ti ti-file-text" aria-hidden="true"></i></div>
@@ -1209,6 +1242,7 @@ async function residentSignOut() {
   location.href = '/login.html';
 }
 if (MX.remote) {
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   document.getElementById('rp-account').style.display = '';
   // No bank is connected, so a resident cannot declare their own fee paid on the server.
   const markBtn = document.getElementById('rs-mark-paid-btn');

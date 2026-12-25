@@ -1,0 +1,16 @@
+{
+  "name": "ManAgeX Resident",
+  "short_name": "ManAgeX",
+  "description": "Your condominium in your pocket: guests, bookings, notices, payments and voting.",
+  "start_url": "./resident-app.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0D0F12",
+  "theme_color": "#0D0F12",
+  "icons": [
+    { "src": "assets/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "assets/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "assets/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

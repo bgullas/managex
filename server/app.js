@@ -50,6 +50,9 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash text PRIMARY KEY, user_id int NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   property_id text, expires_at timestamptz NOT NULL);
+CREATE TABLE IF NOT EXISTS audit_log (
+  id bigserial PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), actor text NOT NULL, actor_role text NOT NULL,
+  ma_id text, property_id text, action text NOT NULL, detail text NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS payment_intents (
   id uuid PRIMARY KEY, property_id text NOT NULL, unit text NOT NULL, period text NOT NULL, amount numeric NOT NULL,
   reference text NOT NULL, qr_payload text NOT NULL, transaction_id text NOT NULL UNIQUE, status text NOT NULL,
@@ -69,6 +72,9 @@ function emptyState() {
   s.governance = { lastAGMDate: todayISO() };
   s.ledger = { ...Strata.DEFAULT_LEDGER };
   s.buildingProfile = {};
+  s.depositRules = { renovation: 0, facilities: {} };
+  s.privacy = { ...Strata.DEFAULT_PRIVACY };
+  s.slaHours = { ...Strata.DEFAULT_SLA };
   s.paynow = { mode: 'generated', uen: '', refPrefix: 'MX', uploadedQrDataUrl: null, uploadedQrName: null };
   return s;
 }
@@ -124,6 +130,7 @@ async function migrate() {
     for (const u of cur.units || []) {
       const d = demo.units.find(x => x.unit === u.unit);
       if (d && u.shareValue === undefined) { u.shareValue = d.shareValue; changed = true; }
+      if (d && d.giro && u.giro === undefined) { u.giro = true; changed = true; }
     }
     if (changed) await q(`UPDATE properties SET state = $1, version = version + 1 WHERE id = 'prop-riviera'`, [JSON.stringify(cur)]);
   }
@@ -204,10 +211,10 @@ async function currentPropertyId(user) {
 }
 
 /* ───────────────────────── what each role may read and change ───────────────────────── */
-const SECURITY_READ = ['units', 'vehicles', 'guests', 'accessLog', 'parcels', 'contractorSchedule', 'facilities', 'bookings', 'announcements'];
-const SECURITY_WRITE = ['guests', 'accessLog', 'parcels'];
-const RESIDENT_OWN = ['guests', 'vehicles', 'payments', 'parcels', 'renovationRequests', 'feedback', 'maintenanceTickets', 'accessLog', 'levyInvoices', 'receipts'];
-const RESIDENT_SHARED = ['facilities', 'announcements', 'documents', 'paynow', 'councilMembers', 'ledger'];
+const SECURITY_READ = ['units', 'vehicles', 'guests', 'accessLog', 'parcels', 'contractorSchedule', 'facilities', 'bookings', 'announcements', 'events', 'incidents', 'patrolPoints', 'patrolRounds', 'privacy'];
+const SECURITY_WRITE = ['guests', 'accessLog', 'parcels', 'incidents', 'patrolRounds'];
+const RESIDENT_OWN = ['guests', 'vehicles', 'payments', 'parcels', 'renovationRequests', 'feedback', 'maintenanceTickets', 'accessLog', 'levyInvoices', 'receipts', 'deposits'];
+const RESIDENT_SHARED = ['facilities', 'announcements', 'documents', 'paynow', 'councilMembers', 'ledger', 'events', 'depositRules'];
 const VOTE_CHOICES = ['for', 'against', 'abstain'];
 const RESIDENT_WRITE = ['guests', 'vehicles', 'bookings', 'renovationRequests', 'feedback', 'maintenanceTickets'];
 // Collections where the office, not the resident, decides the status.
@@ -315,7 +322,9 @@ async function applyPlatformChanges(user, incoming) {
   for (const m of incoming.maCompanies || []) {
     if (!myMa.has(m.id)) continue;
     if (user.role === 'super_admin') {
-      await q(`UPDATE ma_companies SET modules = $2, status = $3 WHERE id = $1`, [m.id, JSON.stringify(m.modulesEnabled || {}), m.status === 'Suspended' ? 'Suspended' : 'Active']);
+      const was = current.maCompanies.find(x => x.id === m.id), now = m.status === 'Suspended' ? 'Suspended' : 'Active';
+      await q(`UPDATE ma_companies SET modules = $2, status = $3 WHERE id = $1`, [m.id, JSON.stringify(m.modulesEnabled || {}), now]);
+      if (was.status !== now) await audit(user, now === 'Suspended' ? 'Suspended managing agent' : 'Reactivated managing agent', was.name, { maId: m.id, propertyId: null });
     } else if (user.role === 'ma_admin') {
       await q(`UPDATE ma_companies SET name = $2, contact_email = $3, logo = $4 WHERE id = $1`, [m.id, String(m.name || '').slice(0, 120) || 'Managing agent', String(m.contactEmail || '').slice(0, 200), m.logoDataUrl || null]);
     }
@@ -434,6 +443,35 @@ async function manageableUser(actor, id) {
   return u;
 }
 
+/* ───────────────────────── activity log and data retention ───────────────────────── */
+async function audit(actor, action, detail, where) {
+  try {
+    const w = where || {};
+    const maId = w.maId !== undefined ? w.maId : (actor.id ? await maIdOf(actor) : null);
+    await q(`INSERT INTO audit_log (actor, actor_role, ma_id, property_id, action, detail) VALUES ($1,$2,$3,$4,$5,$6)`,
+      [actor.username || 'system', actor.role || 'system', maId || null, w.propertyId !== undefined ? w.propertyId : (actor.property_id || null), action, String(detail || '').slice(0, 300)]);
+  } catch (e) { console.error('audit', e.message); }
+}
+/* Visitor records past each property's retention period are removed once a day, whether
+   or not anyone is using that property. */
+async function retentionSweep() {
+  const today = todayISO();
+  const props = await q(`SELECT id FROM properties`);
+  for (const { id } of props.rows) {
+    const c = await pool.connect();
+    try {
+      await c.query('BEGIN');
+      const r = await c.query(`SELECT state, ma_id FROM properties WHERE id = $1 FOR UPDATE`, [id]);
+      const s = r.rows[0].state, gone = Strata.purgeOld(s, today);
+      if (gone > 0) {
+        await c.query(`UPDATE properties SET state = $2, version = version + 1 WHERE id = $1`, [id, JSON.stringify(s)]);
+        await c.query(`INSERT INTO audit_log (actor, actor_role, ma_id, property_id, action, detail) VALUES ('system','system',$1,$2,'Old visitor records removed',$3)`, [r.rows[0].ma_id, id, `${gone} record(s) past the retention period`]);
+      }
+      await c.query('COMMIT');
+    } catch (e) { try { await c.query('ROLLBACK'); } catch (_) {} console.error('retention', id, e.message); } finally { c.release(); }
+  }
+}
+
 /* ───────────────────────── PayNow sandbox ───────────────────────── */
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const intentOut = (i) => ({ id: i.id, unit: i.unit, period: i.period, amount: Number(i.amount), reference: i.reference, qrPayload: i.qr_payload, status: i.status, paidAt: i.paid_at, expiresAt: i.expires_at });
@@ -480,7 +518,8 @@ async function handleApi(req, res, pathname, url) {
     if (!u || !u.active) { await hashPassword('x'); return fail(); }
     if (u.locked_until && new Date(u.locked_until) > new Date()) return send(res, 429, { error: 'locked', message: 'Too many wrong passwords. Try again in 15 minutes.' });
     if (!(await checkPassword(String(body.password || ''), u.pw_hash))) {
-      await q(`UPDATE users SET failed = failed + 1, locked_until = CASE WHEN failed + 1 >= 5 THEN now() + interval '15 minutes' ELSE locked_until END WHERE id = $1`, [u.id]);
+      const f = await q(`UPDATE users SET failed = failed + 1, locked_until = CASE WHEN failed + 1 >= 5 THEN now() + interval '15 minutes' ELSE locked_until END WHERE id = $1 RETURNING failed`, [u.id]);
+      if (f.rows[0].failed === 5) await audit(u, 'Sign-in locked', 'Five wrong passwords');
       return fail();
     }
     if (u.ma_id || u.property_id) {
@@ -492,6 +531,7 @@ async function handleApi(req, res, pathname, url) {
     await q(`DELETE FROM sessions WHERE expires_at < now()`);
     const token = crypto.randomBytes(32).toString('hex');
     await q(`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1,$2, now() + ($3 || ' days')::interval)`, [sha(token), u.id, String(SESSION_DAYS)]);
+    await audit(u, 'Signed in', '');
     return send(res, 200, { ok: true, role: u.role, mustChange: u.must_change, home: u.role === 'resident' ? '/resident-app.html' : '/index.html' },
       { 'Set-Cookie': cookieHeader(req, token, SESSION_DAYS * 86400) });
   }
@@ -528,6 +568,7 @@ async function handleApi(req, res, pathname, url) {
     if (next === body.currentPassword) throw bad(400, 'same_password', 'Choose a password different from the current one.');
     await q(`UPDATE users SET pw_hash = $2, must_change = false WHERE id = $1`, [user.id, await hashPassword(next)]);
     await q(`DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2`, [user.id, user.token_hash]);
+    await audit(user, 'Changed own password', '');
     return send(res, 200, { ok: true, home: user.role === 'resident' ? '/resident-app.html' : '/index.html' });
   }
 
@@ -555,6 +596,7 @@ async function handleApi(req, res, pathname, url) {
           return send(res, 409, { error: 'stale', message: 'Someone else changed this property a moment ago.', boot: await bootFor(user) });
         }
         const next = mergeStateFrom(user, r.rows[0].state, incoming);
+        Strata.purgeOld(next, todayISO());
         await c.query(`UPDATE properties SET state = $2, version = version + 1 WHERE id = $1`, [propertyId, JSON.stringify(next)]);
         await c.query('COMMIT');
       } catch (e) { try { await c.query('ROLLBACK'); } catch (_) {} throw e; } finally { c.release(); }
@@ -584,6 +626,7 @@ async function handleApi(req, res, pathname, url) {
     try {
       account = await createUser(user, { role: 'ma_admin', username: body.adminUsername, displayName: body.adminName, maId: id });
     } catch (e) { await q(`DELETE FROM ma_companies WHERE id = $1`, [id]); throw e; }
+    await audit(user, 'Added managing agent', `${name}; admin sign-in ${account.username}`, { maId: id, propertyId: null });
     return send(res, 201, { ok: true, id, account });
   }
 
@@ -597,6 +640,7 @@ async function handleApi(req, res, pathname, url) {
     const id = 'prop-' + crypto.randomBytes(5).toString('hex');
     await q(`INSERT INTO properties (id, ma_id, name, address, units, state) VALUES ($1,$2,$3,$4,$5,$6)`,
       [id, maId, name, String(body.address || '').trim().slice(0, 200), Math.max(0, Math.min(100000, Number(body.units) || 0)), JSON.stringify(emptyState())]);
+    await audit(user, 'Added property', name, { maId, propertyId: id });
     return send(res, 201, { ok: true, id });
   }
 
@@ -610,6 +654,16 @@ async function handleApi(req, res, pathname, url) {
     return send(res, 200, { today, properties: r.rows.map(p => ({ id: p.id, maCompanyId: p.ma_id, name: p.name, units: p.units, ...Strata.propertySummary(p.state, today) })) });
   }
 
+  // Who signed in and who changed which accounts, for the level that is accountable for them.
+  if (pathname === '/api/audit' && m === 'GET') {
+    let r;
+    if (user.role === 'super_admin') r = await q(`SELECT * FROM audit_log ORDER BY id DESC LIMIT 100`);
+    else if (user.role === 'ma_admin') r = await q(`SELECT * FROM audit_log WHERE ma_id = $1 ORDER BY id DESC LIMIT 100`, [user.ma_id]);
+    else if (user.role === 'property_manager') r = await q(`SELECT * FROM audit_log WHERE property_id = $1 ORDER BY id DESC LIMIT 100`, [user.property_id]);
+    else throw bad(403, 'forbidden', 'Not available for this sign-in.');
+    return send(res, 200, { entries: r.rows.map(e => ({ at: e.at, actor: e.actor, role: ROLE_LABEL[e.actor_role] || 'System', action: e.action, detail: e.detail })) });
+  }
+
   if (pathname === '/api/users' && m === 'GET') return send(res, 200, { users: await listUsers(user) });
 
   if (pathname === '/api/users' && m === 'POST') {
@@ -619,7 +673,10 @@ async function handleApi(req, res, pathname, url) {
       const p = await q(`SELECT state FROM properties WHERE id = $1`, [String(body.propertyId || '')]);
       if (!p.rowCount || !(p.rows[0].state.units || []).some(u => u.unit === body.unit)) throw bad(400, 'no_such_unit', 'That unit is not in this property\'s unit list yet.');
     }
-    return send(res, 201, { ok: true, account: await createUser(user, body) });
+    const account = await createUser(user, body);
+    const where = body.role === 'ma_admin' ? { maId: body.maId, propertyId: null } : { maId: (await q(`SELECT ma_id FROM properties WHERE id = $1`, [body.propertyId])).rows[0].ma_id, propertyId: body.propertyId };
+    await audit(user, 'Created sign-in', `${account.username} (${ROLE_LABEL[account.role]}${body.unit && body.role === 'resident' ? ', ' + body.unit : ''})`, where);
+    return send(res, 201, { ok: true, account });
   }
 
   let mm;
@@ -628,6 +685,7 @@ async function handleApi(req, res, pathname, url) {
     const password = oneTimePassword();
     await q(`UPDATE users SET pw_hash = $2, must_change = true, failed = 0, locked_until = NULL WHERE id = $1`, [target.id, await hashPassword(password)]);
     await q(`DELETE FROM sessions WHERE user_id = $1`, [target.id]);
+    await audit(user, 'Gave a new one-time password', target.username, { maId: await maIdOf(target), propertyId: target.property_id });
     return send(res, 200, { ok: true, account: { id: target.id, username: target.username, role: target.role, oneTimePassword: password } });
   }
   if ((mm = /^\/api\/users\/(\d+)\/active$/.exec(pathname)) && m === 'POST') {
@@ -635,6 +693,7 @@ async function handleApi(req, res, pathname, url) {
     const target = await manageableUser(user, mm[1]);
     await q(`UPDATE users SET active = $2 WHERE id = $1`, [target.id, !!body.active]);
     if (!body.active) await q(`DELETE FROM sessions WHERE user_id = $1`, [target.id]);
+    await audit(user, body.active ? 'Switched a sign-in on' : 'Switched a sign-in off', target.username, { maId: await maIdOf(target), propertyId: target.property_id });
     return send(res, 200, { ok: true });
   }
 
@@ -702,6 +761,7 @@ const server = http.createServer(async (req, res) => {
       return serveFile(res, pathname.slice(1));
     }
     if (pathname.startsWith('/assets/') && !pathname.includes('..')) return serveFile(res, pathname.slice(1));
+    if (pathname === '/manifest.webmanifest' || pathname === '/sw.js') return serveFile(res, pathname.slice(1));
     return send(res, 404, { error: 'not_found' });
   } catch (e) {
     const status = e.status || 500;
@@ -732,9 +792,11 @@ async function start() {
   if (process.env.MX_BOOTSTRAP_URL) await bootstrapDatabase();
   await migrate();
   await new Promise(resolve => server.listen(PORT, resolve));
+  retentionSweep().catch(e => console.error(e));
+  setInterval(() => retentionSweep().catch(e => console.error(e)), 24 * 3600000).unref();
   console.log(`ManAgeX server listening on ${PORT}`);
   return server;
 }
 
-module.exports = { start, server, pool, filterStateFor, mergeStateFrom, neutralise, emptyState, demoState };
+module.exports = { start, server, pool, filterStateFor, mergeStateFrom, neutralise, emptyState, demoState, retentionSweep };
 if (require.main === module) start().catch(e => { console.error(e); process.exit(1); });

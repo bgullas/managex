@@ -86,4 +86,75 @@ assert.strictEqual(X.complianceStatus({ nextDue: '2027-02-23' }, '2026-12-25'), 
 assert.strictEqual(X.complianceStatus({ nextDue: '2027-02-24' }, '2026-12-25'), 'On track');
 const item = { months: 12 }; X.completeCompliance(item, '2026-12-25'); assert.strictEqual(item.nextDue, '2027-12-25');
 
+// ── Bank statement matching ──
+const b = {
+  units: [{ unit: '#02-14', owner: 'A', shareValue: 6, giro: true }, { unit: '#04-22', owner: 'B', shareValue: 5 }, { unit: '#11-03', owner: 'C', shareValue: 6 }, { unit: '#12-17', owner: 'D', shareValue: 5 }],
+  ledger: { mgmtRate: 100, sinkRate: 0 },
+};
+X.runLevy(b, '2026-10-01', id); // 1,800 / 1,500 / 1,800 / 1,500
+const csv = `Account 123-456,,,
+Transaction Date,Description,Debit,Credit
+05/11/2026,"PAYNOW FROM TAN, A LV-Q4-2026-0214",,"1,800.00"
+06 Nov 2026,FAST TRANSFER UNIT 04-22 MGMT FEE,,1500
+2026-11-07,GIRO PAYMENT 1103,,500.00
+08/11/2026,BANK CHARGES,12.00,
+09/11/2026,TRF FROM UNKNOWN,,1500.00
+10/11/2026,TRF FROM SOMEONE,,321.00
+`;
+const parsed = X.parseBankCsv(csv);
+assert.deepStrictEqual(parsed.lines.map(l => [l.date, l.amount]), [['2026-11-05', 1800], ['2026-11-06', 1500], ['2026-11-07', 500], ['2026-11-09', 1500], ['2026-11-10', 321]], 'money out is skipped; three date styles are read');
+let mt = X.matchBankLines(b, parsed.lines);
+assert.deepStrictEqual(mt.map(x => x.unit), ['#02-14', '#04-22', '#11-03', null, null]);
+assert.ok(/Invoice/.test(mt[0].why) && /Unit number/.test(mt[1].why));
+assert.strictEqual(mt[3].why, 'Fits more than one unit', '1,500 is owed by two units, so nobody is guessed');
+assert.strictEqual(X.applyBankLines(b, mt, id), 3);
+assert.strictEqual(X.unitBalance(b, '#02-14'), 0); assert.strictEqual(X.unitBalance(b, '#11-03'), 1300);
+assert.strictEqual(b.bankLines.filter(l => l.status === 'Unmatched').length, 2);
+// Importing the same file again posts nothing.
+mt = X.matchBankLines(b, X.parseBankCsv(csv).lines);
+assert.ok(mt.every(x => x.duplicate)); assert.strictEqual(X.applyBankLines(b, mt, id), 0);
+// After #04-22 paid, 1,500 now equals only #12-17's balance; assign the held line by hand.
+const held = b.bankLines.find(l => l.amount === 1500 && l.status === 'Unmatched');
+assert.strictEqual(X.matchBankLines(b, [{ date: '2026-11-20', desc: 'TRF', amount: 1500 }])[0].unit, '#12-17');
+assert.strictEqual(X.assignBankLine(b, held.id, '#12-17', id), true);
+assert.strictEqual(X.unitBalance(b, '#12-17'), 0);
+assert.strictEqual(X.assignBankLine(b, held.id, '#11-03', id), false, 'a matched line cannot be posted twice');
+assert.strictEqual(X.parseBankCsv('a,b\n1,2').error.startsWith('No header'), true);
+assert.strictEqual(X.parseDate('3/1/2027'), '2027-01-03', 'day first');
+// GIRO list: only units flagged for GIRO that owe something.
+X.runLevy(b, '2027-01-01', id);
+assert.deepStrictEqual(X.giroCollection(b).map(g => [g.unit, g.amount]), [['#02-14', 1800]]);
+assert.strictEqual(X.toCsv([['a', 'b,c', 'd"e']]), 'a,"b,c","d""e"');
+
+// ── Deposits ──
+const d = { depositRules: { renovation: 1000, facilities: { 'Function Room A': 200, 'Gymnasium': 0 } },
+  bookings: [{ id: 'b1', unit: '#02-14', facility: 'Function Room A', date: '2026-12-30' }, { id: 'b2', unit: '#02-14', facility: 'Gymnasium', date: '2026-12-30' }],
+  renovationRequests: [{ id: 'r1', unit: '#04-22', status: 'Approved', workDescription: 'Kitchen' }, { id: 'r2', unit: '#11-03', status: 'Pending review' }],
+  deposits: [] };
+assert.deepStrictEqual(X.depositsToCollect(d).map(x => [x.refId, x.amount]), [['b1', 200], ['r1', 1000]]);
+d.deposits.push({ id: 'd1', refId: 'r1', unit: '#04-22', amount: 1000, status: 'Held' }, { id: 'd2', refId: 'b1', unit: '#02-14', amount: 200, status: 'Held' });
+assert.strictEqual(X.depositsToCollect(d).length, 0); assert.strictEqual(X.depositsHeld(d), 1200);
+X.settleDeposit(d.deposits[0], 150, 'Lift lobby tile chipped', '2027-01-10');
+assert.deepStrictEqual([d.deposits[0].status, d.deposits[0].refunded, d.deposits[0].deduction], ['Refunded', 850, 150]);
+X.settleDeposit(d.deposits[1], 999, '', '2027-01-10');
+assert.deepStrictEqual([d.deposits[1].status, d.deposits[1].refunded], ['Forfeited', 0]);
+assert.strictEqual(X.depositsHeld(d), 0);
+
+// ── Response-time targets ──
+const tk = { priority: 'High', status: 'Open', createdAt: '2026-12-25T02:00:00.000Z' };
+assert.deepStrictEqual([X.slaState({}, tk, '2026-12-25T05:00:00.000Z').label, X.slaState({}, tk, '2026-12-25T05:00:00.000Z').breached], ['1h left of 4h', false]);
+assert.deepStrictEqual([X.slaState({}, tk, '2026-12-25T08:30:00.000Z').label, X.slaState({}, tk, '2026-12-25T08:30:00.000Z').breached], ['2.5h over the 4h target', true]);
+assert.strictEqual(X.slaState({ slaHours: { High: 8 } }, tk, '2026-12-25T08:30:00.000Z').breached, false, 'the property can set its own targets');
+assert.strictEqual(X.slaState({}, { ...tk, status: 'Resolved', resolvedAt: '2026-12-25T03:00:00.000Z' }, '2026-12-30T00:00:00.000Z').label, 'Resolved within the 4h target');
+assert.strictEqual(X.slaState({}, { priority: 'Low', status: 'Open' }, '2026-12-25T00:00:00Z').label, 'Target 72h');
+
+// ── Personal data ──
+assert.strictEqual(X.maskId('s1234567a'), '•••••567A');
+const pv = { privacy: { visitorRetentionDays: 30 },
+  guests: [{ id: 1, validTo: '2026-11-01T10:00' }, { id: 2, validTo: '2026-12-20T10:00' }, { id: 3 }],
+  accessLog: [{ date: '2026-11-01' }, { date: '2026-12-24' }, { time: '9am' }] };
+assert.strictEqual(X.purgeOld(pv, '2026-12-25'), 2);
+assert.deepStrictEqual(pv.guests.map(g => g.id), [2, 3]); assert.strictEqual(pv.accessLog.length, 2);
+assert.strictEqual(X.purgeOld({ privacy: { visitorRetentionDays: 0 }, guests: [{ validTo: '2000-01-01' }] }, '2026-12-25'), 0, '0 means keep');
+
 console.log('All strata rule checks passed.');
