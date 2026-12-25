@@ -14,10 +14,10 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
 <script src="assets/boot.js"></script>
-<script src="assets/strata-core.js?v=8"></script>
-<script src="assets/app-state.js?v=8"></script>
-<script src="assets/app-utils.js?v=8"></script>
-<script src="assets/paynow-sandbox.js?v=8"></script>
+<script src="assets/strata-core.js?v=9"></script>
+<script src="assets/app-state.js?v=9"></script>
+<script src="assets/app-utils.js?v=9"></script>
+<script src="assets/paynow-sandbox.js?v=9"></script>
 <style>
 :root {
   --mx-bg: #0D0F12;
@@ -390,7 +390,14 @@ body {
 
         <div class="section-label" style="margin-top:16px">Household residents</div>
         <div class="card" id="rp-residents"></div>
-        <button class="add-vehicle-btn" onclick="MXUtil.toast('Add resident form coming soon','info')"><i class="ti ti-plus" aria-hidden="true"></i> Add resident / sub-tenant</button>
+        <div class="card" id="rp-add-member" style="display:none;margin-top:10px">
+          <input class="inp" id="hm-name" placeholder="Full name" aria-label="Full name">
+          <select class="inp" id="hm-rel" aria-label="Relationship"><option>Spouse</option><option>Child</option><option>Parent</option><option>Other family</option><option>Domestic worker</option><option>Tenant</option><option>Sub-tenant</option></select>
+          <input class="inp" id="hm-phone" placeholder="Mobile number (optional)" aria-label="Mobile number">
+          <button class="pay-btn" onclick="submitHouseholdMember()"><i class="ti ti-send" aria-hidden="true"></i> Send for approval</button>
+          <div style="font-size:11px;color:var(--mx-muted);margin-top:10px;line-height:1.5">The management office confirms each person before they are added to your unit.</div>
+        </div>
+        <button class="add-vehicle-btn" id="rp-add-member-btn" onclick="toggleAddMember()"><i class="ti ti-plus" aria-hidden="true"></i> Add resident / sub-tenant</button>
         <div id="rp-account" style="display:none;margin-top:18px">
           <div class="section-label">Your sign-in</div>
           <div class="card">
@@ -675,7 +682,7 @@ function renderHome() {
     <div class="months-row">${MONTHS.slice(0,6).map(m => `<span class="mo ${feeRec[m] === 'paid' ? 'mo-paid' : 'mo-unpaid'}">${m}</span>`).join('')}</div>
   `;
 
-  const guests = s.guests.filter(g => g.unit === u.unit && g.status !== 'Departed');
+  const guests = s.guests.filter(g => g.unit === u.unit && g.status !== 'Departed' && g.status !== 'Cancelled');
   document.getElementById('home-guest-passes').innerHTML = guests.length ? guests.map(g => `
     <div class="access-item">
       <div class="access-icon" style="background:${g.plate ? 'var(--mx-amber-dim)' : 'var(--mx-teal-dim)'};color:${g.plate ? 'var(--mx-amber)' : 'var(--mx-teal)'}"><i class="ti ${g.plate ? 'ti-car' : 'ti-qrcode'}" aria-hidden="true"></i></div>
@@ -727,13 +734,22 @@ function renderGuestsView() {
     toEl.value = defaultDatetimeLocal(to);
   }
   const s = MX.get();
-  const guests = s.guests.filter(g => g.unit === RESIDENT_UNIT && g.status !== 'Departed');
+  const guests = s.guests.filter(g => g.unit === RESIDENT_UNIT && g.status !== 'Departed' && g.status !== 'Cancelled');
   document.getElementById('guests-active-list').innerHTML = guests.length ? guests.map(g => `
     <div class="access-item">
       <div class="access-icon ${g.plate ? '' : 'qa-teal'}" style="width:40px;height:40px;${g.plate ? 'background:var(--mx-amber-dim);color:var(--mx-amber)' : ''}"><i class="ti ${g.plate ? 'ti-car' : 'ti-qrcode'}" aria-hidden="true"></i></div>
       <div class="access-info"><div class="access-name" ${g.plate ? "style=\"font-family:monospace\"" : ''}>${g.plate || g.name}</div><div class="access-sub">${g.plate ? 'Vehicle pass' : 'Guest pass'} · ${new Date(g.validFrom).toLocaleString('en-SG',{hour:'numeric',minute:'2-digit'})}–${new Date(g.validTo).toLocaleString('en-SG',{hour:'numeric',minute:'2-digit'})}</div></div>
       ${g.plate ? `<span class="badge b-amber">ANPR</span>` : `<button onclick="showGuestQR('${g.id}')" style="background:var(--mx-teal-dim);color:var(--mx-teal);border:none;border-radius:8px;padding:6px 10px;font-size:12px;cursor:pointer">View QR</button>`}
+      <button onclick="cancelGuestPass('${g.id}')" aria-label="Cancel this pass" style="background:var(--mx-red-dim);color:var(--mx-red);border:none;border-radius:8px;padding:6px 10px;font-size:12px;cursor:pointer;margin-left:6px">Cancel</button>
     </div>`).join('') : emptyStateHtml('ti-qrcode','No active or upcoming guest passes','');
+}
+
+function cancelGuestPass(id) {
+  const g = MX.get().guests.find(x => x.id === id);
+  if (!g || !confirm(`Cancel the pass for ${g.plate || g.name}? It will stop working at the gate straight away.`)) return;
+  MX.set(s => { const x = s.guests.find(y => y.id === id); if (x) { x.status = 'Cancelled'; x.cancelledOn = MX.today(); } });
+  MXUtil.toast('Pass cancelled', 'success');
+  renderGuestsView();
 }
 
 function showGuestQR(id) {
@@ -1041,7 +1057,39 @@ function renderProfileView() {
       <div class="access-icon" style="width:36px;height:36px;font-size:14px;background:var(--mx-blue-dim);color:var(--mx-blue)"><i class="ti ti-users" aria-hidden="true"></i></div>
       <div class="access-info"><div class="access-name">${u.residents} residents</div><div class="access-sub">${u.residentsNote}</div></div>
       <span class="badge b-green">Active</span>
-    </div>`;
+    </div>` + (MX.get().householdMembers || []).filter(m => m.unit === u.unit).map(m => `
+    <div class="access-item">
+      <div class="access-icon" style="width:36px;height:36px;font-size:14px;background:var(--mx-teal-dim);color:var(--mx-teal)"><i class="ti ti-user" aria-hidden="true"></i></div>
+      <div class="access-info"><div class="access-name">${m.name}</div><div class="access-sub">${m.relationship}${m.phone ? ' · ' + m.phone : ''}${m.reason ? ' · ' + m.reason : ''}</div></div>
+      <span class="badge ${m.status === 'Approved' ? 'b-green' : m.status === 'Rejected' ? 'b-red' : 'b-amber'}">${m.status}</span>
+      <button onclick="removeHouseholdMember('${m.id}')" aria-label="Remove ${m.name}" style="background:none;border:none;color:var(--mx-muted);font-size:16px;cursor:pointer;margin-left:6px"><i class="ti ti-x" aria-hidden="true"></i></button>
+    </div>`).join('');
+}
+function toggleAddMember() {
+  const box = document.getElementById('rp-add-member'), open = box.style.display === 'none';
+  box.style.display = open ? '' : 'none';
+  document.getElementById('rp-add-member-btn').innerHTML = open ? '<i class="ti ti-x" aria-hidden="true"></i> Close' : '<i class="ti ti-plus" aria-hidden="true"></i> Add resident / sub-tenant';
+  if (open) document.getElementById('hm-name').focus();
+}
+function submitHouseholdMember() {
+  const nameEl = document.getElementById('hm-name'), phoneEl = document.getElementById('hm-phone');
+  MXUtil.clearFieldError(nameEl); MXUtil.clearFieldError(phoneEl);
+  if (!MXUtil.validRequired(nameEl.value)) { MXUtil.showFieldError(nameEl, 'Enter the person\'s name'); return; }
+  if (phoneEl.value && !MXUtil.validSGMobile(phoneEl.value)) { MXUtil.showFieldError(phoneEl, 'Use format +65 XXXX XXXX'); return; }
+  MX.set(s => {
+    s.householdMembers = s.householdMembers || [];
+    s.householdMembers.push({ id: MX.uid('hm'), unit: RESIDENT_UNIT, name: nameEl.value.trim(), relationship: document.getElementById('hm-rel').value, phone: phoneEl.value.trim(), status: 'Pending review', submitted: MX.today() });
+  });
+  nameEl.value = ''; phoneEl.value = '';
+  toggleAddMember();
+  MXUtil.toast('Sent to the management office for approval', 'success');
+  renderProfileView();
+}
+function removeHouseholdMember(id) {
+  const m = (MX.get().householdMembers || []).find(x => x.id === id);
+  if (!m || !confirm(`Remove ${m.name} from your household list?`)) return;
+  MX.set(s => { s.householdMembers = s.householdMembers.filter(x => x.id !== id); });
+  renderProfileView();
 }
 
 /* ════════════════════════════════════════════════════════════════

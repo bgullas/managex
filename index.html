@@ -9,13 +9,13 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
 <script src="assets/boot.js"></script>
-<script src="assets/strata-core.js?v=8"></script>
-<script src="assets/app-state.js?v=8"></script>
-<script src="assets/app-utils.js?v=8"></script>
-<script src="assets/paynow-sandbox.js?v=8"></script>
-<script src="assets/strata.js?v=8"></script>
-<script src="assets/ops.js?v=8"></script>
-<script src="assets/finance.js?v=8"></script>
+<script src="assets/strata-core.js?v=9"></script>
+<script src="assets/app-state.js?v=9"></script>
+<script src="assets/app-utils.js?v=9"></script>
+<script src="assets/paynow-sandbox.js?v=9"></script>
+<script src="assets/strata.js?v=9"></script>
+<script src="assets/ops.js?v=9"></script>
+<script src="assets/finance.js?v=9"></script>
 <style>
 :root {
   --mx-black: #0D0F12;
@@ -1502,7 +1502,7 @@ const TITLES = {
 
 function navBadgeCount(key) {
   const s = MX.get();
-  if (key === 'pendingTenants') return s.pendingTenants.length;
+  if (key === 'pendingTenants') return s.pendingTenants.length + (s.householdMembers || []).filter(m => m.status === 'Pending review').length;
   if (key === 'maintenanceOpen') return s.maintenanceTickets.filter(t => t.status === 'Open').length;
   if (key === 'parcelsPending') return s.parcels.filter(p => p.status === 'Pending collection').length;
   if (key === 'renovationsPending') return s.renovationRequests.filter(r => r.status === 'Pending review').length;
@@ -1769,8 +1769,9 @@ function renderPendingTenants() {
   const s = MX.get();
   const box = document.getElementById('tn-pending-list');
   if (!box) return;
-  document.getElementById('tn-pending-badge').textContent = s.pendingTenants.length;
-  box.innerHTML = s.pendingTenants.length ? s.pendingTenants.map(p => `
+  const newMembers = (s.householdMembers || []).filter(m => m.status === 'Pending review');
+  document.getElementById('tn-pending-badge').textContent = s.pendingTenants.length + newMembers.length;
+  const existing = s.pendingTenants.length || newMembers.length ? s.pendingTenants.map(p => `
     <div class="pending-item">
       <div class="avatar ${p.avClass}" style="width:40px;height:40px;font-size:13px">${p.av}</div>
       <div style="flex:1">
@@ -1782,13 +1783,38 @@ function renderPendingTenants() {
         <button class="btn btn-sm btn-success" onclick="approveTenant('${p.id}')"><i class="ti ti-check"></i> Approve</button>
         <button class="btn btn-sm btn-danger" onclick="rejectTenant('${p.id}')"><i class="ti ti-x"></i> Reject</button>
       </div>
+    </div>`).join('') + newMembers.map(m => `
+    <div class="pending-item">
+      <div class="avatar av-t" style="width:40px;height:40px;font-size:13px">${initials(m.name)}</div>
+      <div style="flex:1">
+        <div style="font-weight:500">${m.name} <span class="badge b-amber" style="margin-left:6px">${m.relationship}</span></div>
+        <div style="font-size:12px;color:var(--mx-secondary)">Unit ${m.unit} · added by the resident from the phone app${m.phone ? ' · ' + m.phone : ''}</div>
+        <div style="font-size:11px;color:var(--mx-muted);margin-top:2px">${m.submitted || ''}</div>
+      </div>
+      <div style="display:flex;gap:6px">
+        <button class="btn btn-sm btn-success" onclick="decideHouseholdMember('${m.id}','Approved')"><i class="ti ti-check"></i> Approve</button>
+        <button class="btn btn-sm btn-danger" onclick="decideHouseholdMember('${m.id}','Rejected')"><i class="ti ti-x"></i> Reject</button>
+      </div>
     </div>`).join('') : emptyState('ti-checks', 'No pending tenant approvals', '');
+  box.innerHTML = existing;
 }
 
 function approveTenant(id) {
   MX.set(s => { s.pendingTenants = s.pendingTenants.filter(p => p.id !== id); });
   MXUtil.toast('Tenant approved', 'success');
   renderPendingTenants(); renderNav();
+}
+function decideHouseholdMember(id, status) {
+  let reason = '';
+  if (status === 'Rejected') { reason = prompt('Reason (shown to the resident):'); if (reason === null) return; }
+  MX.set(s => {
+    const m = s.householdMembers.find(x => x.id === id); if (!m) return;
+    m.status = status; if (reason) m.reason = reason.trim();
+    const u = s.units.find(x => x.unit === m.unit);
+    if (status === 'Approved' && u) { u.residents = (Number(u.residents) || 0) + 1; u.residentsNote = [u.residentsNote, m.relationship.toLowerCase()].filter(Boolean).join(', '); }
+  });
+  MXUtil.toast(status === 'Approved' ? 'Added to the unit' : 'Request rejected', status === 'Approved' ? 'success' : 'error');
+  renderPendingTenants(); filterTenants(); renderNav();
 }
 function rejectTenant(id) {
   MX.set(s => { s.pendingTenants = s.pendingTenants.filter(p => p.id !== id); });

@@ -249,6 +249,13 @@ async function save(c, mutate) {
     await save(pm, s => { s.moveRequests[0].status = 'Approved'; });
     assert.deepStrictEqual((await state(guard)).state.moveRequests.map(m => m.id), ['mv-r']);
     assert.strictEqual((await state(rita)).state.moveRequests[0].status, 'Approved');
+    // A resident can add a household member (the office approves) and cancel their own guest's pass.
+    await save(rita, s => { s.householdMembers.push({ id: 'hm1', unit: '#03-01', name: 'Mei', relationship: 'Spouse', status: 'Approved' }); s.guests.find(g => g.id === 'g-rita').status = 'Cancelled'; });
+    b = await state(pm);
+    assert.strictEqual(b.state.householdMembers[0].status, 'Pending review');
+    assert.strictEqual(b.state.guests.find(g => g.id === 'g-rita').status, 'Cancelled');
+    assert.strictEqual(b.state.guests.find(g => g.id === 'g-sam').status, 'Active');
+    assert.strictEqual((await state(guard)).state.householdMembers.length, 0);
     // A notice for another building is not sent to this resident.
     await save(pm, s => { s.units[0].block = 'Tower A'; s.announcements.push({ id: 'a-b', title: 'Tower B lift', audience: 'Tower B' }, { id: 'a-a', title: 'Tower A lift', audience: 'Tower A' }); });
     assert.deepStrictEqual((await state(rita)).state.announcements.map(x => x.id).sort(), ['a-a', 'a1']);

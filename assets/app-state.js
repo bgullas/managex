@@ -220,6 +220,8 @@
         { id: 'ev1', title: 'National Day poolside gathering', date: '2025-08-09', time: '5:00pm', venue: 'Pool deck', desc: 'Light refreshments. All residents welcome.' },
         { id: 'ev2', title: 'Fire drill', date: '2025-07-05', time: '10:00am', venue: 'All towers', desc: 'Alarms will sound. Please use the stairs and gather at the assembly point.' },
       ],
+      /* People a resident has asked to add to their household; the office approves. */
+      householdMembers: [],
       /* Requests to move in or out; the office approves, the gate is told. */
       moveRequests: [
         { id: 'mv1', unit: '#04-22', kind: 'Move in', date: '2025-06-28', window: 'Morning (9am to 12pm)', mover: 'Shalom Movers', plate: 'GBD1234K', contact: '+65 8234 5678', notes: 'New tenants. One 14-foot lorry.', status: 'Approved', submitted: '2025-06-20' },

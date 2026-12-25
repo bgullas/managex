@@ -221,12 +221,12 @@ async function currentPropertyId(user) {
 /* ───────────────────────── what each role may read and change ───────────────────────── */
 const SECURITY_READ = ['units', 'vehicles', 'guests', 'accessLog', 'parcels', 'contractorSchedule', 'facilities', 'bookings', 'announcements', 'events', 'incidents', 'patrolPoints', 'patrolRounds', 'privacy'];
 const SECURITY_WRITE = ['guests', 'accessLog', 'parcels', 'incidents', 'patrolRounds'];
-const RESIDENT_OWN = ['guests', 'vehicles', 'payments', 'parcels', 'renovationRequests', 'feedback', 'maintenanceTickets', 'accessLog', 'levyInvoices', 'receipts', 'deposits', 'moveRequests'];
+const RESIDENT_OWN = ['guests', 'vehicles', 'payments', 'parcels', 'renovationRequests', 'feedback', 'maintenanceTickets', 'accessLog', 'levyInvoices', 'receipts', 'deposits', 'moveRequests', 'householdMembers'];
 const RESIDENT_SHARED = ['facilities', 'announcements', 'documents', 'paynow', 'councilMembers', 'ledger', 'events', 'depositRules'];
 const VOTE_CHOICES = ['for', 'against', 'abstain'];
-const RESIDENT_WRITE = ['guests', 'vehicles', 'bookings', 'renovationRequests', 'feedback', 'maintenanceTickets', 'moveRequests'];
+const RESIDENT_WRITE = ['guests', 'vehicles', 'bookings', 'renovationRequests', 'feedback', 'maintenanceTickets', 'moveRequests', 'householdMembers'];
 // Collections where the office, not the resident, decides the status.
-const OFFICE_DECIDES = { vehicles: 'Under review', renovationRequests: 'Pending review', moveRequests: 'Pending review', feedback: 'Open', maintenanceTickets: 'Open' };
+const OFFICE_DECIDES = { vehicles: 'Under review', renovationRequests: 'Pending review', moveRequests: 'Pending review', householdMembers: 'Pending review', feedback: 'Open', maintenanceTickets: 'Open' };
 
 const itemKey = (x) => x && (x.id || x.plate || x.qrId);
 
