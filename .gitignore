@@ -8,3 +8,4 @@ server/data/payments.json
 live-keys.txt
 presentation/*.pdf
 docs/PRODUCT-REVIEW.md
+__pycache__/
