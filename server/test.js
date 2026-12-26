@@ -306,6 +306,56 @@ async function save(c, mutate) {
     assert.strictEqual((await guard('POST', `/api/doors/${doorId}/unlock`, {})).status, 404);
     assert.strictEqual((await pm('POST', `/api/doors/${doorId}/unlock`, {})).status, 200);
     assert.strictEqual((await anon('GET', '/api/door/v1/commands?wait=0', undefined, dev)).json.commands.length, 1);
+    // A tablet station with its own lock controller: the order goes to the controller, the tablet is only told.
+    r = await pm('POST', '/api/doors', { name: 'Lobby relay box', kind: 'lock' });
+    const lockId = r.json.id, lockDev = { Authorization: 'Bearer ' + r.json.key };
+    assert.strictEqual((await pm('POST', '/api/doors', { name: 'Bad', lockId: 'door-nope' })).status, 400);
+    r = await pm('POST', '/api/doors', { name: 'Side gate tablet', lockId });
+    const tabId = r.json.id, tab = { Authorization: 'Bearer ' + r.json.key };
+    assert.strictEqual((await anon('GET', '/api/door/v1/hello', undefined, lockDev)).json.units, undefined, 'a lock controller is not given the unit list');
+    assert.strictEqual((await anon('GET', '/api/door/v1/faces', undefined, lockDev)).status, 403, 'a lock controller is not given faces');
+    assert.strictEqual((await anon('POST', '/api/door/v1/calls', { unit: '#03-01' }, lockDev)).status, 403);
+    assert.strictEqual((await anon('POST', '/api/door/v1/events', { type: 'unknown_face' }, lockDev)).status, 403);
+    assert.strictEqual((await anon('GET', '/api/door/v1/hello', undefined, tab)).json.device.separateLock, true);
+    r = await anon('POST', '/api/door/v1/calls', { unit: '#03-01' }, tab);
+    const call2 = r.json.id;
+    assert.strictEqual((await rita('POST', `/api/calls/${call2}/answer`, {})).status, 200);
+    r = await rita('POST', `/api/calls/${call2}/unlock`, {});
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.json.connected, true);
+    r = await anon('GET', '/api/door/v1/commands?wait=0', undefined, tab);
+    assert.deepStrictEqual(r.json.commands.map(c => c.action), ['notice'], 'the tablet is told, not asked to unlock');
+    r = await anon('GET', '/api/door/v1/commands?wait=0', undefined, lockDev);
+    assert.deepStrictEqual(r.json.commands.map(c => c.action), ['unlock']);
+    const cmdId = r.json.commands[0].id;
+    assert.strictEqual((await anon('POST', `/api/door/v1/commands/${cmdId}/done`, { result: 'opened' }, tab)).status, 404, 'only the device that took the order can confirm it');
+    assert.strictEqual((await anon('POST', `/api/door/v1/commands/${cmdId}/done`, { result: 'opened' }, lockDev)).status, 200);
+    assert.strictEqual((await anon('POST', `/api/door/v1/commands/${cmdId}/done`, { result: 'opened' }, lockDev)).status, 404, 'confirmed once');
+    r = await pm('GET', '/api/doors');
+    assert.ok(r.json.devices.find(d => d.id === lockId).lastOpened, 'the office sees when the lock last confirmed');
+    assert.strictEqual(r.json.devices.find(d => d.id === tabId).lockId, lockId);
+    assert.strictEqual((await anon('POST', `/api/door/v1/calls/${call2}/end`, {}, tab)).status, 200);
+    // A station set to open on answer releases the lock when the resident picks up, without a separate unlock.
+    assert.strictEqual(r.json.devices.find(d => d.id === tabId).openOnAnswer, false, 'off unless asked for');
+    r = await pm('POST', '/api/doors', { name: 'Main gate tablet', lockId, openOnAnswer: true });
+    const gate = { Authorization: 'Bearer ' + r.json.key };
+    r = await anon('POST', '/api/door/v1/calls', { unit: '#03-01' }, gate);
+    const call3 = r.json.id;
+    assert.deepStrictEqual((await anon('GET', '/api/door/v1/commands?wait=0', undefined, lockDev)).json.commands, [], 'nothing opens while it rings');
+    r = await rita('POST', `/api/calls/${call3}/answer`, {});
+    assert.strictEqual(r.json.opened, true);
+    assert.deepStrictEqual((await anon('GET', '/api/door/v1/commands?wait=0', undefined, lockDev)).json.commands.map(c => c.action), ['unlock']);
+    assert.strictEqual((await anon('POST', `/api/door/v1/calls/${call3}/end`, {}, gate)).status, 200);
+    // An existing station can be pointed at a lock controller and set to open on answer afterwards.
+    assert.strictEqual((await pm('PATCH', `/api/doors/${tabId}`, { lockId: 'door-nope' })).status, 400);
+    assert.strictEqual((await pm('PATCH', `/api/doors/${lockId}`, { openOnAnswer: true })).status, 400);
+    assert.strictEqual((await pm('PATCH', `/api/doors/${tabId}`, { lockId, openOnAnswer: true })).status, 200);
+    r = (await pm('GET', '/api/doors')).json.devices.find(d => d.id === tabId);
+    assert.strictEqual(r.lockId, lockId); assert.strictEqual(r.openOnAnswer, true);
+    assert.strictEqual((await pm('PATCH', `/api/doors/${tabId}`, { lockId: '', openOnAnswer: false })).status, 200);
+    assert.strictEqual((await pm('DELETE', `/api/doors/${lockId}`)).status, 200);
+    assert.strictEqual((await pm('GET', '/api/doors')).json.devices.find(d => d.id === tabId).lockId, null, 'removing the controller hands the lock back to the station');
+
     // Withdrawing consent deletes the photo and tells the door to forget it.
     assert.strictEqual((await rita('DELETE', '/api/face')).status, 200);
     r = await anon('GET', '/api/door/v1/faces', undefined, dev);

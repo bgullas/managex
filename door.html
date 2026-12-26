@@ -171,7 +171,9 @@ function unlocked(title, sub) {
 }
 async function watchCommands() {
   for (;;) {
-    try { const { commands } = await api('GET', '/commands'); if (commands.some(c => c.action === 'unlock')) unlocked('Door unlocked', 'Please push the door'); }
+    try { const { commands } = await api('GET', '/commands'); if (commands.some(c => c.action === 'unlock' || c.action === 'notice')) unlocked('Door unlocked', 'Please push the door');
+      // This page has no relay, so it confirms at once. A real unit confirms after its relay fires.
+      for (const c of commands) if (c.action === 'unlock') api('POST', `/commands/${c.id}/done`, { result: 'opened' }).catch(() => {}); }
     catch (e) { await new Promise(r => setTimeout(r, 5000)); }
   }
 }

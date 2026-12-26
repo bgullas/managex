@@ -68,6 +68,25 @@ Call it again straight away. A command is handed out once, and one older than 30
 
 A call rings for 45 seconds and is cut off after 5 minutes.
 
+### `POST /api/door/v1/commands/{id}/done`
+Body `{"result":"opened"}` or `{"result":"failed"}`. Sent by the device that collected an order, after its relay has fired. The office page then shows when the lock last confirmed a release; a `failed` result is written to the gate log. Each order can be confirmed once, and only by the device that took it.
+
+## Tablet station with a separate lock controller
+A rugged Android tablet has no relay, and a relay on the outside of the building can be reached by anyone who pulls the tablet off the wall. So the lock is switched by a small controller inside the building.
+
+1. In Door Stations, add a **lock controller**. It gets its own key.
+2. Add the **station** (the tablet) and choose that controller under "Lock switched by".
+3. Open the tablet's address on the tablet; put the controller's key and the server address into the controller.
+
+From then on every release for that station (a resident during a call, or the office) goes to the controller as `unlock`. The tablet receives `notice` instead and only shows "Door unlocked". Removing the controller hands the lock back to the station.
+
+A lock controller's key is limited: it can call `hello`, collect and confirm orders, and report `door_forced` and `door_held_open`. It is refused the unit list, the faces and calls.
+
+- `firmware/lock-controller/lock-controller.ino`: ESP32 sketch (Wi-Fi, one relay, one door contact). **Not yet run on hardware.** For an Ethernet board, replace the Wi-Fi lines in `setup()` with the board's `ETH.begin(...)`.
+- `tools/lock-sim.js`: the same steps in Node, for testing before the board exists: `node tools/lock-sim.js <server address> <key>`.
+
+The controller fixes the release time itself (5 seconds), releases the relay from a separate task so a stuck request cannot hold the door open, and does nothing while offline. The exit button and the fire-alarm release must be wired in the lock's power circuit, independent of the controller.
+
 ## Rules the server enforces
 
 - Nothing reaches the door until the office approves the photo.

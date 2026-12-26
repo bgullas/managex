@@ -89,9 +89,22 @@
     try { mic = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { mic = null; say('No microphone: you can see and hear the visitor, but they cannot hear you', 'info'); }
     pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
     if (mic) mic.getTracks().forEach(t => pc.addTrack(t, mic));
-    pc.ontrack = (e) => { $('call-video').srcObject = e.streams[0]; };
+    pc.ontrack = (e) => {
+      const v = $('call-video'); if (v.srcObject !== e.streams[0]) v.srcObject = e.streams[0];
+      // A phone may refuse to start a video with sound by itself: start it silent and offer a tap for sound.
+      v.muted = false; v.play().catch(() => { v.muted = true; v.play().catch(() => {}); v.onclick = () => { v.muted = false; v.onclick = null; if (call) $('call-state').textContent = 'Connected'; }; if (call) $('call-state').textContent = 'Connected · tap the picture for sound'; });
+    };
     pc.onicecandidate = (e) => { if (e.candidate && call) post('signal', { data: { candidate: e.candidate } }).catch(() => {}); };
-    try { await post('answer'); showCall('live'); } catch (e) { say(e.message, 'error'); cleanup(); }
+    // Say plainly when picture and sound cannot get through, instead of leaving a black box.
+    const mine = pc; let slow = setTimeout(() => { if (pc === mine && call && !/connected|completed/.test(mine.iceConnectionState)) $('call-state').textContent = 'Still connecting picture and sound…'; }, 6000);
+    pc.oniceconnectionstatechange = () => {
+      if (pc !== mine || !call) return;
+      const st = mine.iceConnectionState;
+      if (st === 'connected' || st === 'completed') { clearTimeout(slow); if (!/tap the picture/.test($('call-state').textContent)) $('call-state').textContent = 'Connected'; }
+      else if (st === 'failed') $('call-state').textContent = 'Picture and sound cannot get through on this network. You can still open the door.';
+      else if (st === 'disconnected') $('call-state').textContent = 'Connection interrupted…';
+    };
+    try { await post('answer'); showCall('live'); $('call-state').textContent = 'Connecting picture and sound…'; } catch (e) { say(e.message, 'error'); cleanup(); }
   }
   async function onSignal(data) {
     if (!pc) return;
